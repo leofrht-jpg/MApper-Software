@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -340,16 +341,46 @@ def test_a_parameter_basis_beats_the_enclosing_node_basis():
 # ── Fast path: byte-identical to main ───────────────────────────────────────
 
 
+def _canonical(results: dict) -> str:
+    return json.dumps(results, sort_keys=True)
+
+
 def test_projects_without_vintage_relevant_content_are_byte_identical_to_main():
-    """Full result JSON, every pipeline kind x scope plus Material Flows,
-    against the golden file written from origin/main before this change."""
+    """Full result JSON, every pipeline kind x scope plus Material Flows, from
+    the live engines and from main's engines (frozen copies of 89f139a in
+    tests/_main_reference), same inputs, same process, compared byte for byte.
+
+    Same process means same libm and same solver, so this is exact on every
+    platform. It replaced a comparison against a file written on a Mac, which
+    Windows CI failed in the last digit (2341006.0200157915 vs
+    2341006.020015792): the Weibull hazard and the learning-rate pow differ
+    between the platforms' maths libraries, not between the two engines."""
+    from tests._main_reference import dsm_lca_engine_89f139a as main_lca
+    from tests._main_reference import material_flow_engine_89f139a as main_mf
+
+    now = all_fast_path_results()
+    main = all_fast_path_results(engines=(main_lca, main_mf))
+    assert now.keys() == main.keys()
+    for case in main:
+        assert now[case].keys() == main[case].keys(), case
+        for key in main[case]:
+            assert _canonical(now[case][key]) == _canonical(main[case][key]), f"{case} / {key}"
+
+
+def test_the_frozen_main_engines_still_reproduce_the_golden_file():
+    """The frozen copies ARE main: on the platform the golden file was written
+    on (macOS, 89f139a, commit 32d7bdf), they reproduce it exactly. Elsewhere
+    the platform maths library moves the last digit, so the file cannot be
+    compared byte for byte there; the in-process test above is the guarantee
+    on every platform."""
+    if sys.platform != "darwin":
+        pytest.skip("golden file written with macOS libm; the in-process comparison covers this platform")
+    from tests._main_reference import dsm_lca_engine_89f139a as main_lca
+    from tests._main_reference import material_flow_engine_89f139a as main_mf
+
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
-    now = json.loads(json.dumps(all_fast_path_results(), sort_keys=True))
-    assert golden.keys() == now.keys()
-    for case in golden:
-        assert golden[case].keys() == now[case].keys(), case
-        for key in golden[case]:
-            assert now[case][key] == golden[case][key], f"{case} / {key}"
+    main = json.loads(_canonical(all_fast_path_results(engines=(main_lca, main_mf))))
+    assert main == golden
 
 
 def test_the_fast_path_cases_really_are_outside_the_vintage_path():
@@ -628,10 +659,8 @@ def test_setting_time_basis_moves_the_hash_and_leaving_it_unset_does_not():
 def test_the_impact_route_carries_the_subsystem_warning_and_computes(monkeypatch):
     """POST /impact/calculate through the app, worker run to completion with
     the LCA solve faked: the subsystem warning reaches the result's meta."""
-    import time
-
     import bw2data
-    from fastapi.testclient import TestClient
+    import httpx
 
     from mapper.api import bom, dsm
     from mapper.api import impact as impact_api
@@ -676,14 +705,29 @@ def test_the_impact_route_carries_the_subsystem_warning_and_computes(monkeypatch
     monkeypatch.setattr(impact_api, "PersistentLCARunner", _Runner)
     monkeypatch.setattr(bw2data, "methods", {GW: {}})
 
-    r = TestClient(app).post("/api/impact/calculate", json={
-        "mfa_system_id": "sys-v", "mode": "static", "scope": "all", "methods": [list(GW)]})
-    assert r.status_code == 200, r.text
-    task = impact_api._TASKS[r.json()["task_id"]]
-    for _ in range(200):
-        if task.done:
-            break
-        time.sleep(0.05)
+    # The worker publishes progress with loop.call_soon_threadsafe on the
+    # loop that served the POST, so that loop must stay alive until the worker
+    # is done. A bare TestClient().post() closes its portal loop on return and
+    # the worker then failed with "Event loop is closed" (Windows CI: the
+    # worker is slower there, so it lost the race; the Mac happened to win it).
+    # httpx's ASGITransport goes through the app's routing like TestClient, and
+    # unlike `with TestClient(app)` it does not run the startup hook, which
+    # reinstalls the parameter tables and would drop the fixture's table.
+    async def post_and_wait():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.post("/api/impact/calculate", json={
+                "mfa_system_id": "sys-v", "mode": "static", "scope": "all",
+                "methods": [list(GW)]})
+            assert r.status_code == 200, r.text
+            task = impact_api._TASKS[r.json()["task_id"]]
+            for _ in range(600):
+                if task.done:
+                    break
+                await asyncio.sleep(0.05)
+            return task
+
+    task = asyncio.run(post_and_wait())
     assert task.done and not task.error, task.error
     meta = task.result.meta
     hits = [w for w in meta.warnings if "Charging stations" in w and "Recovered material" in w]

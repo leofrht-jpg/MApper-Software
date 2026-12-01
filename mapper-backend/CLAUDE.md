@@ -932,10 +932,15 @@ fleet engines (`dsm_lca_engine`, `material_flow_engine`) take vintage flats
 from the same resolver. Attribution (`impact_by_cohort`, `impact_by_material`)
 is unchanged.
 
-**Verified, not assumed.** `tests/data/vintage_fastpath_golden.json` was
-written from `origin/main` (89f139a) before the change, in its own commit, and
-the fast-path test compares the full result JSON of every pipeline kind x
-scope plus Material Flows against it. WP5 on the live project: all 25 EF v3.1
+**Verified, not assumed.** The fast-path test runs every pipeline kind x
+scope plus Material Flows through the live engines AND through frozen copies
+of main's two engines (`tests/_main_reference/*_89f139a.py`) in the same
+process and compares the full result JSON byte for byte. Same process means
+same libm and solver, so it is exact on every platform. A stored result file
+is not: `tests/data/vintage_fastpath_golden.json` (written on the Mac from
+89f139a, commit 32d7bdf) failed on Windows CI in the last digit, because the
+Weibull hazard and the learning-rate `pow` round differently there. It is
+still checked on macOS, against the frozen engines, to prove they are main. WP5 on the live project: all 25 EF v3.1
 totals bit-identical before and after (climate change
 199517946180.35394), read-only, with the Brightway and MApper directories
 fingerprinted unchanged.
@@ -984,8 +989,11 @@ fingerprinted unchanged.
 - **Don't widen `in_play` to "any year-dependent content anywhere".** A
   calendar-only row in an outflow stage must keep the totals path, or projects
   without vintage-relevant content stop being byte-identical.
-- **Don't regenerate the golden file from a branch that has the change.** It
-  would certify the change against itself.
+- **Don't regenerate the golden file from a branch that has the change, and
+  don't edit the frozen engines in `tests/_main_reference`.** Either would
+  certify the change against itself.
+- **Don't compare a stored float result across platforms byte for byte.**
+  Compare in-process against a reference computed on the same machine.
 - **Don't silently fall back to calendar for a subsystem.** Warn per row.
 
 ## Use-phase basis is a PROJECT convention, with a per-stage override

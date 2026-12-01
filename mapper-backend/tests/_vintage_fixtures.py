@@ -224,10 +224,21 @@ def _pinned_exists(self, db, code):  # prospective probe without Brightway
     return True
 
 
-def run_fast_path_case(archetypes, table, sim, mapping) -> dict:
-    """Full result JSON for every pipeline kind x scope, and Material Flows."""
-    from mapper.core.dsm_lca_engine import DSMLCAPipeline, ProjectedDSMLCAPipeline
-    from mapper.core.material_flow_engine import compute_material_flows
+def run_fast_path_case(archetypes, table, sim, mapping, engines=None) -> dict:
+    """Full result JSON for every pipeline kind x scope, and Material Flows.
+
+    ``engines`` is ``(lca_module, material_flow_module)``; default the live
+    ones. The fast-path test passes the frozen main copies in
+    ``tests/_main_reference`` to compute main's answer in the same process.
+    """
+    if engines is None:
+        from mapper.core import dsm_lca_engine as lca_mod
+        from mapper.core import material_flow_engine as mf_mod
+    else:
+        lca_mod, mf_mod = engines
+    DSMLCAPipeline = lca_mod.DSMLCAPipeline
+    ProjectedDSMLCAPipeline = lca_mod.ProjectedDSMLCAPipeline
+    compute_material_flows = mf_mod.compute_material_flows
     from mapper.core.bom_engine import resolve_archetype_with_engine
     from mapper.core.parameter_engine import ParameterEngine
 
@@ -259,8 +270,8 @@ def run_fast_path_case(archetypes, table, sim, mapping) -> dict:
     return out
 
 
-def all_fast_path_results() -> dict:
-    return {name: run_fast_path_case(a, t, s, m) for name, a, t, s, m in fast_path_cases()}
+def all_fast_path_results(engines=None) -> dict:
+    return {name: run_fast_path_case(a, t, s, m, engines) for name, a, t, s, m in fast_path_cases()}
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["write"]:

@@ -34,6 +34,11 @@ from mapper.core.bom_engine import (
     FlattenedMaterial,
 )
 from mapper.core.run_provenance import stamp as _run_stamp
+from mapper.core.time_basis import (
+    TimeBasisResolver,
+    split_by_vintage,
+    subsystem_vintage_warnings,
+)
 
 
 _ATOMIC_SCOPES = ("inflows", "stock", "outflows")
@@ -104,11 +109,19 @@ def _compute_single_scope(
     year_start: int | None,
     year_end: int | None,
     group_by: str,
+    resolver: TimeBasisResolver,
+    age_tracked: bool,
+    warnings: list[str],
 ) -> dict[tuple[str, str], dict[str, Any]]:
     """Accumulate material quantities for one atomic scope.
 
     Returns ``accum`` keyed by ``(display_name, unit)`` → dict with
     ``values``, ``by_archetype``, and metadata fields.
+
+    The time-basis rule is the fleet LCA pipeline's, from the same resolver:
+    a stock or outflow row whose vintage resolution can differ from its
+    calendar one is accumulated per age at its birth year; everything else
+    keeps the totals path below, unchanged.
     """
     accum: dict[tuple[str, str], dict[str, Any]] = {}
     flat_cache: dict[tuple[str, int | None, str], list[FlattenedMaterial]] = {}
@@ -152,68 +165,41 @@ def _compute_single_scope(
                     f"mapping."
                 )
 
-            # Flatten BOM (with cache).
-            use_year = yr.year if has_evolution(arc.bom) else None
-            cache_key = (archetype_id, use_year, scope)
-            if cache_key not in flat_cache:
-                if use_year is not None:
-                    flat_cache[cache_key] = flatten_roots_for_year_and_scope(
-                        arc.bom, use_year, scope
-                    )
-                else:
-                    flat_cache[cache_key] = flatten_roots_for_scope(arc.bom, scope)
-            flat = flat_cache[cache_key]
-
-            effective = count * scaling_factor
-            for mat in flat:
-                qty = mat.quantity * effective
-                if qty == 0:
-                    continue
-                key = _group_key(mat, group_by, arc.name)
-
-                # Track per-unit contributions when key merges across units.
-                if key[1] == "":
-                    if key not in unit_totals:
-                        unit_totals[key] = {}
-                    unit_totals[key][mat.unit] = (
-                        unit_totals[key].get(mat.unit, 0.0) + abs(qty)
-                    )
-
-                if key not in accum:
-                    ea = mat.ecoinvent_activity
-                    accum[key] = {
-                        "values": {},
-                        "by_archetype": {},
-                        "unit": mat.unit,
-                        "stage": mat.path[0] if mat.path else "",
-                        "component": mat.path[1] if len(mat.path) > 2 else "",
-                        "ecoinvent_name": ea.name if ea else "",
-                        "ecoinvent_code": ea.code if ea else "",
-                        "evolution_method": None,
-                        "evolution_rate": None,
-                    }
-
-                entry = accum[key]
-                entry["values"][yr.year] = entry["values"].get(yr.year, 0.0) + qty
-
-                # Per-archetype sub-breakdown.
-                arc_name = arc.name
-                if arc_name not in entry["by_archetype"]:
-                    entry["by_archetype"][arc_name] = {}
-                entry["by_archetype"][arc_name][yr.year] = (
-                    entry["by_archetype"][arc_name].get(yr.year, 0.0) + qty
-                )
-
-                # Track evolution (first non-fixed wins).
-                if entry["evolution_method"] is None and group_by == "material":
-                    node = find_node_in_roots(arc.bom, mat.node_id)
-                    if node and node.evolution and node.evolution.method != "fixed":
-                        entry["evolution_method"] = node.evolution.method
-                        entry["evolution_rate"] = (
-                            node.evolution.learning_rate
-                            if node.evolution.method == "learning_rate"
-                            else node.evolution.rebound_rate
+            def calendar_flat() -> list[FlattenedMaterial]:
+                # Flatten BOM (with cache).
+                use_year = yr.year if has_evolution(arc.bom) else None
+                cache_key = (archetype_id, use_year, scope)
+                if cache_key not in flat_cache:
+                    if use_year is not None:
+                        flat_cache[cache_key] = flatten_roots_for_year_and_scope(
+                            arc.bom, use_year, scope
                         )
+                    else:
+                        flat_cache[cache_key] = flatten_roots_for_scope(arc.bom, scope)
+                return flat_cache[cache_key]
+
+            if age_tracked and resolver.in_play(archetype_id, scope):
+                split = split_by_vintage(yr, scope, cohort_key, count)
+                parts = [
+                    (c * scaling_factor, resolver.flatten(archetype_id, scope, yr.year, v))
+                    for c, v in split.parts
+                ]
+                if split.residual:
+                    msg = (
+                        f"Cohort {cohort_key!r}, {yr.year} ({scope}): "
+                        f"{split.residual:g} unit(s) of the cohort total have no age "
+                        f"in the simulation result, so they are resolved at the "
+                        f"calendar year rather than their vintage. Re-run the DSM "
+                        f"simulation to record ages for every unit."
+                    )
+                    if msg not in warnings:
+                        warnings.append(msg)
+                    parts.append((split.residual * scaling_factor, calendar_flat()))
+            else:
+                parts = [(count * scaling_factor, calendar_flat())]
+
+            for effective, flat in parts:
+                _accumulate(accum, unit_totals, flat, effective, yr.year, arc, group_by)
 
     # Resolve dominant unit for keys that merged across units.
     for key, ut in unit_totals.items():
@@ -221,6 +207,67 @@ def _compute_single_scope(
             accum[key]["unit"] = max(ut, key=ut.get)
 
     return accum
+
+
+def _accumulate(
+    accum: dict[tuple[str, str], dict[str, Any]],
+    unit_totals: dict[tuple[str, str], dict[str, float]],
+    flat: list[FlattenedMaterial],
+    effective: float,
+    year: int,
+    arc: Archetype,
+    group_by: str,
+) -> None:
+    """Add ``flat`` x ``effective`` units into ``accum`` for ``year``."""
+    for mat in flat:
+        qty = mat.quantity * effective
+        if qty == 0:
+            continue
+        key = _group_key(mat, group_by, arc.name)
+
+        # Track per-unit contributions when key merges across units.
+        if key[1] == "":
+            if key not in unit_totals:
+                unit_totals[key] = {}
+            unit_totals[key][mat.unit] = (
+                unit_totals[key].get(mat.unit, 0.0) + abs(qty)
+            )
+
+        if key not in accum:
+            ea = mat.ecoinvent_activity
+            accum[key] = {
+                "values": {},
+                "by_archetype": {},
+                "unit": mat.unit,
+                "stage": mat.path[0] if mat.path else "",
+                "component": mat.path[1] if len(mat.path) > 2 else "",
+                "ecoinvent_name": ea.name if ea else "",
+                "ecoinvent_code": ea.code if ea else "",
+                "evolution_method": None,
+                "evolution_rate": None,
+            }
+
+        entry = accum[key]
+        entry["values"][year] = entry["values"].get(year, 0.0) + qty
+
+        # Per-archetype sub-breakdown.
+        arc_name = arc.name
+        if arc_name not in entry["by_archetype"]:
+            entry["by_archetype"][arc_name] = {}
+        entry["by_archetype"][arc_name][year] = (
+            entry["by_archetype"][arc_name].get(year, 0.0) + qty
+        )
+
+        # Track evolution (first non-fixed wins).
+        if entry["evolution_method"] is None and group_by == "material":
+            node = find_node_in_roots(arc.bom, mat.node_id)
+            if node and node.evolution and node.evolution.method != "fixed":
+                entry["evolution_method"] = node.evolution.method
+                entry["evolution_rate"] = (
+                    node.evolution.learning_rate
+                    if node.evolution.method == "learning_rate"
+                    else node.evolution.rebound_rate
+                )
 
 
 def _accum_to_series(accum: dict[tuple[str, str], dict[str, Any]]) -> list[MaterialSeries]:
@@ -255,8 +302,28 @@ def compute_material_flows(
     year_start: int | None = None,
     year_end: int | None = None,
     group_by: str = "material",
+    *,
+    age_tracked: bool = True,
+    subsystem_name: str | None = None,
 ) -> MaterialFlowResult:
+    """Year-by-year material quantities for one scope.
+
+    ``archetypes`` arrive with their expressions already resolved (the caller
+    resolves them against the parameter table), so the time-basis resolver
+    here has no parameter table: it applies the vintage rule to what this
+    engine resolves per year, MaterialEvolution. ``age_tracked=False`` is for
+    a dependent subsystem (no ages): vintage rows resolve at the calendar year
+    and the result's ``warnings`` names each, under ``subsystem_name``.
+    """
     t0 = time.perf_counter()
+    warnings: list[str] = []
+    resolver = TimeBasisResolver(archetypes, apply_evolution=lambda arc: True)
+    if not age_tracked:
+        scopes = _ATOMIC_SCOPES if scope == "all" else (scope,)
+        warnings.extend(subsystem_vintage_warnings(
+            resolver, subsystem_name or "(unnamed)",
+            [aid for aid, _ in cohort_mappings.values()], scopes,
+        ))
 
     if scope == "all":
         # Run three sub-scopes and merge.
@@ -266,6 +333,7 @@ def compute_material_flows(
             part = _compute_single_scope(
                 sim, archetypes, cohort_mappings, sub_scope,
                 year_start, year_end, group_by,
+                resolver, age_tracked, warnings,
             )
             for key, data in part.items():
                 if key not in merged:
@@ -307,6 +375,7 @@ def compute_material_flows(
         accum = _compute_single_scope(
             sim, archetypes, cohort_mappings, scope,
             year_start, year_end, group_by,
+            resolver, age_tracked, warnings,
         )
         materials = _accum_to_series(accum)
         stages = _collect_stages(archetypes, scope)
@@ -327,4 +396,5 @@ def compute_material_flows(
         group_by=group_by,
         materials=materials,
         elapsed_seconds=round(time.perf_counter() - t0, 3),
+        warnings=warnings,
     )

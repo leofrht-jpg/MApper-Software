@@ -12,6 +12,15 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Changed
+
+- **Fleet runs resolve end-of-life rows at the year the unit was built.** In Impact Assessment and Material Flows, a stock or outflow row now resolves either at the simulation year (calendar) or at the cohort's build year (vintage = year minus age). By default Manufacturing and End of Life use vintage, and Use Phase and Maintenance use calendar. A car built in 2030 and retired in 2045 is now treated at end of life with its 2030 composition (its 2030 battery mass, for instance), where it used to take 2045's. The background database still follows the simulation year. Results change only for a project with year-dependent content in a stock or end-of-life row (a learning rate, milestones, a keyframed parameter or a keyframed global lever). No project on the developer's machine has any, and the WP5 fleet total is bit-identical before and after.
+
+### Added
+
+- **A time basis on BOM rows and parameters.** Each BOM row (in the archetype tree) and each parameter (in the parameter editor's expanded row) can be set to Calendar, Vintage or Inherit. A row's setting covers its subtree; a parameter's setting applies wherever the parameter is referenced, so one expression can mix the two. Where a value is inherited, the selector shows what it inherits. Both workbooks carry a new `Time Basis` column; a workbook without it imports as Inherit.
+- **A warning for dependent subsystems.** A dependent subsystem tracks no ages, so a row that would resolve at the vintage year is resolved at the simulation year instead. The run says so, naming the subsystem and the row.
+
 ## [0.4.3] — 2026-11-11
 
 ### Changed

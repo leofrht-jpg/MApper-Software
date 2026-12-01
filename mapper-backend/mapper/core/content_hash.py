@@ -45,6 +45,13 @@ BOM_NODE_FIELDS = (
     "basis",
 )
 
+#: Fields hashed ONLY WHEN SET. A field added after hashes were stored would,
+#: hashed as ``null``, move every stored hash although no number moved. Hashed
+#: only when it carries a value, an archetype that never sets it keeps its old
+#: hash, and setting it (which can move a fleet number) moves the hash. No
+#: scheme bump is needed because no existing payload changes.
+BOM_NODE_FIELDS_WHEN_SET = ("time_basis",)
+
 #: Fields deliberately NOT hashed, with the reason. A field in neither this
 #: nor the allowlist fails ``test_every_field_is_decided``.
 BOM_NODE_EXCLUDED = {
@@ -109,6 +116,9 @@ PARAM_FIELDS = (
     "keyframes",
     "uncertainty",
 )
+
+#: Same rule as ``BOM_NODE_FIELDS_WHEN_SET``.
+PARAM_FIELDS_WHEN_SET = ("time_basis",)
 
 PARAM_EXCLUDED = {
     "unit": "Annotation on the parameter; resolution never reads it.",
@@ -187,6 +197,10 @@ def _node_digest(node: Any) -> str:
     ev = getattr(node, "evolution", None)
     own["evolution"] = _pick(ev, EVOLUTION_FIELDS) if ev is not None else None
     own["global_levers"] = sorted(getattr(node, "global_levers", None) or [])
+    for f in BOM_NODE_FIELDS_WHEN_SET:
+        val = getattr(node, f, None)
+        if val is not None:
+            own[f] = val
     own["children"] = sorted(_node_digest(c) for c in (node.children or []))
     return _digest(own)
 
@@ -219,6 +233,10 @@ def bom_hash(archetype: Any) -> str:
 
 def _param_digest(p: Any) -> str:
     own = _pick(p, PARAM_FIELDS)
+    for f in PARAM_FIELDS_WHEN_SET:
+        val = getattr(p, f, None)
+        if val is not None:
+            own[f] = val
     # Keyframes are SORTED: ``_interpolate_keyframes`` sorts internally (there
     # is a test for unsorted input), so an unsorted-vs-sorted round trip must
     # not move the hash.

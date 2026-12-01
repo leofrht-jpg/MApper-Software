@@ -16,6 +16,13 @@ import {
 import { Button } from '../ui/Button'
 import { NumberInput } from '../ui/NumberInput'
 import { KeyframeEditor } from './KeyframeEditor'
+import { TimeBasisSelect, TIME_BASIS_HELP } from '../ui/TimeBasisSelect'
+import { InfoButton } from '../ui/InfoButton'
+
+const PARAM_TIME_BASIS_HELP =
+  'Set here, it applies wherever the parameter is referenced and wins over the row\'s basis, ' +
+  'so one expression can mix a calendar and a vintage parameter. Only a time-varying ' +
+  '(keyframed) parameter can tell the two apart. ' + TIME_BASIS_HELP
 import { useParameterStore } from '../../stores/parameterStore'
 import { useBOMStore } from '../../stores/bomStore'
 import {
@@ -1041,6 +1048,24 @@ function ParameterRow({
           onPatch={onPatchField}
           taggedMaterials={taggedMaterials}
         />
+        <div
+          data-testid={`param-time-basis-row-${param.name}`}
+          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 'var(--space-2) var(--space-4)', borderBottom: '1px solid var(--border-subtle)' }}
+        >
+          <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)' }}>
+            Fleet time basis
+          </span>
+          <TimeBasisSelect
+            data-testid={`param-time-basis-${param.name}`}
+            value={param.time_basis ?? null}
+            inherited={null}
+            inheritedNote="the referencing row's"
+            onChange={(next) => onPatchField({ time_basis: next })}
+          />
+          <InfoButton label="About the fleet time basis" data-testid={`param-time-basis-info-${param.name}`}>
+            {PARAM_TIME_BASIS_HELP}
+          </InfoButton>
+        </div>
         <div style={{ padding: 'var(--space-3) var(--space-4)', borderBottom: '1px solid var(--border-subtle)' }}>
           <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', marginBottom: 8 }}>
             Uncertainty (pedigree)

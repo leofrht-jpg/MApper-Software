@@ -438,6 +438,10 @@ export interface MaterialEvolution {
   applies_to_stages?: string[] | null
 }
 
+/** Which year a fleet run resolves a row or parameter at: the simulation
+ *  year (calendar) or the unit's build year (vintage). */
+export type TimeBasis = 'calendar' | 'vintage'
+
 export interface BOMNode {
   id?: string | null
   name: string
@@ -460,6 +464,9 @@ export interface BOMNode {
   /** Free-text provenance for this row. Never computed from; round-trips
    *  through the BOM workbook's `Description` column. */
   description?: string | null
+  /** Fleet time basis for this subtree; null/absent inherits (nearest
+   *  ancestor, else the stage default). */
+  time_basis?: TimeBasis | null
   validation_status?: 'ok' | 'warning' | 'error'
   validation_message?: string | null
 }
@@ -2873,7 +2880,7 @@ export async function moveArchetype(
 export async function updateBOMNode(
   arcId: string,
   nodeId: string,
-  patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; basis?: 'per_unit' | 'per_year' | 'unset'; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null; uncertainty?: RowUncertainty | 'unset' | null; description?: string | 'unset' | null },
+  patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; basis?: 'per_unit' | 'per_year' | 'unset'; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null; uncertainty?: RowUncertainty | 'unset' | null; description?: string | 'unset' | null; time_basis?: TimeBasis | 'unset' | null },
 ): Promise<BOMNode> {
   return request<BOMNode>(`/bom/archetypes/${arcId}/nodes/${nodeId}`, {
     method: 'PUT',
@@ -3846,6 +3853,10 @@ export interface Parameter {
    *  propagated through every expression referencing it, which is what keeps a
    *  shared driver correlated across rows. null → held at its resolved value. */
   uncertainty?: ParamUncertainty | null
+  /** Fleet time basis wherever this parameter is referenced; null inherits
+   *  the referencing row's basis. Only a keyframed parameter can tell the
+   *  two apart. */
+  time_basis?: TimeBasis | null
 }
 
 export interface RowUncertainty {

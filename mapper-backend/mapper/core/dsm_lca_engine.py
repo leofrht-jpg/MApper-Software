@@ -53,6 +53,11 @@ from mapper.core.bom_engine import (
 )
 from mapper.core.parameter_engine import ParameterEngine
 from mapper.core.prospective_links import resolve_link_db
+from mapper.core.time_basis import (
+    TimeBasisResolver,
+    split_by_vintage,
+    subsystem_vintage_warnings,
+)
 from mapper.models.parameter_schemas import ParameterTable
 
 
@@ -105,6 +110,8 @@ class DSMLCAPipeline:
         parameter_engine: ParameterEngine | None = None,
         parameter_table: ParameterTable | None = None,
         parameter_scenario: str | None = None,
+        age_tracked: bool = True,
+        subsystem_name: str | None = None,
     ) -> None:
         """``cohort_mappings`` maps ``cohort_key`` → ``(archetype_id, scaling_factor)``.
         Scaling factor defaults to 1.0 and multiplies every material quantity
@@ -133,6 +140,14 @@ class DSMLCAPipeline:
         When neither is set, archetypes are used as-is (BOMs without
         expressions). Archetypes are deep-copied when resolved; originals are
         never mutated.
+
+        Time basis (``mapper.core.time_basis``): a stock or outflow row whose
+        vintage resolution can differ from its calendar one is built from the
+        DSM's by-age counts, each age flattened at its birth year. Everything
+        else keeps the totals path. ``age_tracked=False`` is for a dependent
+        subsystem, whose simulation carries no ages: such rows resolve at the
+        calendar year and ``self.warnings`` names each one, with
+        ``subsystem_name`` in the message.
         """
         self.sim = simulation_result
         self._param_table = parameter_table
@@ -153,6 +168,18 @@ class DSMLCAPipeline:
             archetypes = {
                 k: splice_includes(a, archetypes) for k, a in archetypes.items()
             }
+        # The RAW (spliced, unresolved) archetypes: the vintage path resolves
+        # each expression at its own year pair, so it needs the expressions.
+        self._raw_archetypes = archetypes
+        self._age_tracked = age_tracked
+        self._subsystem_name = subsystem_name
+        self.warnings: list[str] = []
+        self._legacy_values = (
+            dict(parameter_engine.params)
+            if parameter_engine is not None and parameter_table is None else None
+        )
+        self._resolver_obj: TimeBasisResolver | None = None
+        self._vintage_flat_cache: dict[tuple[str, str, int, int, str | None], list] = {}
 
         if not self._year_varying:
             eng = parameter_engine
@@ -204,6 +231,80 @@ class DSMLCAPipeline:
             cached = resolve_archetype_with_engine(self.archetypes[archetype_id], eng)
             self._resolved_arc_cache[key] = cached
         return cached
+
+    # ── Time basis ──────────────────────────────────────────────────────────
+
+    def _applies_evolution(self, arc: Archetype) -> bool:
+        """Whether this pipeline applies MaterialEvolution to ``arc`` at all.
+
+        The static pipeline flattens the BOM as authored and reaches the
+        year-aware flatten (which also applies evolution) only when the
+        archetype carries a global lever -- see ``_flatten``. The vintage path
+        must follow the same rule or it would introduce evolution into static
+        runs that never had it."""
+        return has_global_levers(arc.bom)
+
+    @property
+    def _resolver(self) -> TimeBasisResolver:
+        if self._resolver_obj is None:
+            self._resolver_obj = TimeBasisResolver(
+                self._raw_archetypes,
+                parameter_table=self._param_table,
+                parameter_scenario=self._param_scenario,
+                fixed_values=self._legacy_values,
+                apply_evolution=self._applies_evolution,
+                levers_in_play=self._param_table is not None,
+            )
+        return self._resolver_obj
+
+    def _vintage_flat(
+        self, archetype_id: str, scope: str, year: int, vintage: int, db: str | None,
+    ) -> list:
+        """Flat at (calendar ``year``, ``vintage``). The projected subclass
+        rewrites the background at the CALENDAR year: only foreground
+        quantities move to the vintage."""
+        return self._resolver.flatten(archetype_id, scope, year, vintage)
+
+    def _cohort_parts(
+        self, yr, scope: str, cohort_key: str, archetype_id: str, count: float,
+        db: str | None,
+    ) -> list[tuple[float, list]]:
+        """``[(count, flat)]`` for one cohort in one year.
+
+        One part, the totals path, unless a vintage basis is in play for this
+        archetype and scope; then one part per age at its birth year. The
+        totals path is the code that ran before the time basis existed, so a
+        project without vintage-relevant content takes it unchanged."""
+        if not (self._age_tracked and self._resolver.in_play(archetype_id, scope)):
+            return [(count, self._flatten(archetype_id, yr.year, scope, db=db))]
+        split = split_by_vintage(yr, scope, cohort_key, count)
+        parts = [
+            (c, self._vintage_flat(archetype_id, scope, yr.year, v, db))
+            for c, v in split.parts
+        ]
+        if split.residual:
+            msg = (
+                f"Cohort {cohort_key!r}, {yr.year} ({scope}): "
+                f"{split.residual:g} unit(s) of the cohort total have no age in "
+                f"the simulation result, so they are resolved at the calendar "
+                f"year rather than their vintage. Re-run the DSM simulation to "
+                f"record ages for every unit."
+            )
+            if msg not in self.warnings:
+                self.warnings.append(msg)
+            parts.append((split.residual, self._flatten(archetype_id, yr.year, scope, db=db)))
+        return parts
+
+    def _subsystem_warnings(self, scope: str) -> None:
+        if self._age_tracked:
+            return
+        scopes = ("stock", "outflows") if scope == "all" else (scope,)
+        for msg in subsystem_vintage_warnings(
+            self._resolver, self._subsystem_name or "(unnamed)",
+            [aid for aid, _ in self.mappings.values()], scopes,
+        ):
+            if msg not in self.warnings:
+                self.warnings.append(msg)
 
     def _lever_values(self, year: int | None) -> dict[str, float] | None:
         """Resolved parameter dict for ``year`` — the source of global-lever
@@ -271,6 +372,7 @@ class DSMLCAPipeline:
         return True
 
     def calculate(self, scope: str) -> list[DSMLCAResult]:
+        self._subsystem_warnings(scope)
         if scope == "all":
             return self._calculate_full_lifecycle()
         if scope not in _ATOMIC_SCOPES:
@@ -390,27 +492,38 @@ class DSMLCAPipeline:
                     f"Replace mode mints new archetype ids and orphans the "
                     f"mapping."
                 )
-            flat = self._flatten(archetype_id, yr.year, scope, db=db)
-            # THE FLEET SITE. The two single-product builders guard their own
-            # paths, and neither is on this one -- a fleet run reaches
-            # `compute_demand_vector` without passing either, which is the path
-            # with the most at stake. Cached per (db, code) for the run.
-            refuse_on_unit_mismatch(
-                f"Cohort {cohort_key!r} (archetype "
-                f"{self.archetypes[archetype_id].name!r}, year {yr.year})",
-                flat, self._unit_cache,
-            )
-            demand = compute_demand_vector(flat, count, scaling_factor)
+            parts = self._cohort_parts(yr, scope, cohort_key, archetype_id, count, db)
+            demand: dict[tuple[str, str], dict] = {}
+            mat_qty: dict[str, float] = {}
+            for part_count, flat in parts:
+                # THE FLEET SITE. The two single-product builders guard their
+                # own paths, and neither is on this one -- a fleet run reaches
+                # `compute_demand_vector` without passing either, which is the
+                # path with the most at stake. Cached per (db, code) for the run.
+                refuse_on_unit_mismatch(
+                    f"Cohort {cohort_key!r} (archetype "
+                    f"{self.archetypes[archetype_id].name!r}, year {yr.year})",
+                    flat, self._unit_cache,
+                )
+                part_demand = compute_demand_vector(flat, part_count, scaling_factor)
+                if len(parts) == 1:
+                    demand = part_demand
+                else:
+                    for key, entry in part_demand.items():
+                        if key in demand:
+                            demand[key]["amount"] += entry["amount"]
+                            demand[key]["material_names"].extend(entry["material_names"])
+                        else:
+                            demand[key] = {**entry, "material_names": list(entry["material_names"])}
+                effective = part_count * scaling_factor
+                for mat in flat:
+                    if mat.ecoinvent_activity is None:
+                        continue
+                    mk = material_key(mat)
+                    mat_qty[mk] = mat_qty.get(mk, 0.0) + mat.quantity * effective
             if not demand:
                 continue
             per_cohort_demand[cohort_key] = demand
-            mat_qty: dict[str, float] = {}
-            effective = count * scaling_factor
-            for mat in flat:
-                if mat.ecoinvent_activity is None:
-                    continue
-                mk = material_key(mat)
-                mat_qty[mk] = mat_qty.get(mk, 0.0) + mat.quantity * effective
             per_cohort_material_qty[cohort_key] = mat_qty
 
         if not per_cohort_demand:
@@ -689,6 +802,24 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
         out = super().calculate(scope)
         self._log_pinned_links()
         return out
+
+    def _applies_evolution(self, arc: Archetype) -> bool:
+        # The projected pipeline re-flattens per year and always honours
+        # MaterialEvolution (see ``_flatten``).
+        return True
+
+    def _vintage_flat(
+        self, archetype_id: str, scope: str, year: int, vintage: int, db: str | None,
+    ) -> list:
+        key = (archetype_id, scope, int(year), int(vintage), db)
+        cached = self._vintage_flat_cache.get(key)
+        if cached is None:
+            flat = self._resolver.flatten(archetype_id, scope, year, vintage)
+            # Rule 3: the background follows the CALENDAR year (or the explicit
+            # bracketing anchor under interpolation), never the vintage.
+            cached = self._rewrite_db(flat, int(year), db=db)
+            self._vintage_flat_cache[key] = cached
+        return cached
 
     def _log_pinned_links(self) -> None:
         """One INFO line per run for links kept on their own database."""

@@ -113,6 +113,8 @@ def _fleet(monkeypatch, arc, scope):
     monkeypatch.setitem(bom._dsm_lca_results, project, {})
 
     class _Pipeline:
+        warnings: list = []  # the real pipeline's run warnings (time basis)
+
         def __init__(self, **kw):
             pass
 

@@ -897,6 +897,105 @@ alone, is indistinguishable from a burden of the same size. It would read as
 - **Don't distinguish credits by colour alone.** Chart exports re-theme ink and
   may be read in greyscale; the hatch is what survives.
 
+## Vintage-aware time resolution (fleet only)
+
+A fleet BOM row resolves at one of two years: **calendar** (the simulation
+year `t`) or **vintage** (`v = t - age`, the year the unit was built). This is
+a methodology decision; do not change the rule without Leo.
+
+**The rule** (`mapper/core/time_basis.py`):
+
+1. Stage default by scope: inflows vintage (`v == t` at age 0, so nothing
+   moves), stock calendar, outflows vintage. A car built in 2030 and retired in
+   2045 is treated at end of life with its 2030 composition.
+2. `BOMNode.time_basis` overrides the default for that node's
+   MaterialEvolution and global levers, and for the parameters its expression
+   references. Inherited down the subtree; nearest ancestor wins; `None`
+   inherits.
+3. `Parameter.time_basis` resolves that parameter at its own year wherever it
+   is referenced. Precedence for a parameter: its own basis, then the
+   enclosing node's, then the stage default. One expression can mix a vintage
+   and a calendar parameter.
+4. The background database always follows `t` (block anchor or the
+   interpolation bracket of `t`). End-of-life treatment happens in year `t`'s
+   economy; only foreground quantities move to `v`.
+
+**How it computes.** `TimeBasisResolver.in_play(archetype, scope)` is True
+only when something that resolves at the vintage year can differ from its
+calendar value: an evolution (where the engine applies evolution), a keyframed
+parameter, a keyframed lever. Then the cohort's count is split by age from the
+DSM's `stock_by_age`, or `outflow_by_age` PLUS `forced_retirement_by_age` for
+outflows (the DSM keeps forced retirements in their own dict, and
+`yr.outflow` includes them), and each age is flattened at its birth year.
+Otherwise the totals path that ran before this change runs unchanged. Both
+fleet engines (`dsm_lca_engine`, `material_flow_engine`) take vintage flats
+from the same resolver. Attribution (`impact_by_cohort`, `impact_by_material`)
+is unchanged.
+
+**Verified, not assumed.** The fast-path test runs every pipeline kind x
+scope plus Material Flows through the live engines AND through frozen copies
+of main's two engines (`tests/_main_reference/*_89f139a.py`) in the same
+process and compares the full result JSON byte for byte. Same process means
+same libm and solver, so it is exact on every platform. A stored result file
+is not: `tests/data/vintage_fastpath_golden.json` (written on the Mac from
+89f139a, commit 32d7bdf) failed on Windows CI in the last digit, because the
+Weibull hazard and the learning-rate `pow` round differently there. It is
+still checked on macOS, against the frozen engines, to prove they are main. WP5 on the live project: all 25 EF v3.1
+totals bit-identical before and after (climate change
+199517946180.35394), read-only, with the Brightway and MApper directories
+fingerprinted unchanged.
+
+### Stated assumptions and limits
+
+- **Initial stock before the first anchor is clamped.** A unit of age `a` in
+  the base year `t0` has `v = t0 - a`, often before the first keyframe or
+  milestone. `interpolate_anchors` clamps to the first anchor and never
+  extrapolates, so such a unit takes the first anchor's value. A
+  **learning-rate or rebound evolution is a formula, not anchors**: it extends
+  backward (`(1 + rate)^(v - base_year)` with a negative exponent), so an old
+  unit before `base_year` gets a LARGER quantity under a negative rate. That is
+  what the formula says; it is not clamped.
+- **Dependent subsystems have no ages.** `subsystem_engine` derives outflows as
+  `max(0, -dS)`. A subsystem row that would resolve at the vintage year is
+  resolved at the calendar year, and the run carries a warning naming the
+  subsystem and the row (`subsystem_vintage_warnings`). Pipelines and
+  `compute_material_flows` take `age_tracked=False, subsystem_name=...` for
+  subsystems; every subsystem call site in `api/impact.py` and `api/bom.py`
+  passes them.
+- **A cohort total the by-age dict does not cover** (an old stored result)
+  resolves at the calendar year with a warning asking for a re-run.
+- **The static pipeline still ignores MaterialEvolution unless the archetype
+  has a global lever** (pre-existing; `_flatten` reaches the year-aware
+  flatten only with levers). The resolver follows the same rule through
+  `_applies_evolution`, so a static run of a learning-rate end-of-life row
+  stays as it was. The projected pipeline and Material Flows apply evolution.
+- **Material Flows still ignores keyframes and levers** (pre-existing: its
+  caller resolves archetypes once at `year=None` and threads no table). It
+  applies the vintage rule to what it does resolve per year, evolution, and
+  agrees with the projected pipeline on that
+  (`test_material_flows_and_the_fleet_pipeline_report_the_same_quantities`).
+  With a keyframed parameter the two engines disagree as they did before.
+- **Single-product runs have no age** and are untouched.
+- `time_basis` is hashed only WHEN SET (`BOM_NODE_FIELDS_WHEN_SET`,
+  `PARAM_FIELDS_WHEN_SET`), so no stored hash moved.
+
+#### What NOT to do
+
+- **Don't put the background on the vintage.** Rule 4; the interpolation test
+  fails if the bracket follows `v`.
+- **Don't drop forced retirements from the outflow split.** Outflows by age
+  are `outflow_by_age + forced_retirement_by_age`; the stock-driven fast-path
+  case exercises 187 forced retirements.
+- **Don't widen `in_play` to "any year-dependent content anywhere".** A
+  calendar-only row in an outflow stage must keep the totals path, or projects
+  without vintage-relevant content stop being byte-identical.
+- **Don't regenerate the golden file from a branch that has the change, and
+  don't edit the frozen engines in `tests/_main_reference`.** Either would
+  certify the change against itself.
+- **Don't compare a stored float result across platforms byte for byte.**
+  Compare in-process against a reference computed on the same machine.
+- **Don't silently fall back to calendar for a subsystem.** Warn per row.
+
 ## Use-phase basis is a PROJECT convention, with a per-stage override
 
 Battery Circularity's archetypes are uniformly whole-lifecycle, so declaring a

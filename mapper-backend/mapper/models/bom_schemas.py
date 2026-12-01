@@ -176,6 +176,15 @@ class BOMNode(BaseModel):
     # resolves to 1.0 (identity). Additive — legacy BOMs without the field
     # deserialize as ``None``.
     global_levers: list[str] | None = None
+    # WHICH YEAR a fleet run resolves this subtree at: "calendar" (year t, the
+    # simulation year) or "vintage" (v = t - age, the cohort's birth year).
+    # Applies to this node's MaterialEvolution and global levers, and to the
+    # parameters its expression references unless a Parameter carries its own
+    # basis. Inherited down the subtree, nearest ancestor wins; ``None`` =
+    # inherit, and with nothing set the stage default applies (inflows and
+    # outflows vintage, stock calendar). Fleet only: single-product runs have
+    # no age. See "Vintage-aware time resolution" in the backend CLAUDE.md.
+    time_basis: Literal["calendar", "vintage"] | None = None
     # Optional Monte Carlo uncertainty on THIS row's quantity (single-product
     # uncertainty propagation). ``None`` -- the default and the state of every
     # legacy BOM -- means the row is sampled as fixed, so untagged rows are
@@ -410,6 +419,8 @@ class BOMNodeUpdate(BaseModel):
     # semantics), matching how `basis` and `uncertainty` above distinguish the
     # two.
     description: str | Literal["unset"] | None = None
+    # Fleet time basis. "unset" clears back to inherit; None leaves as-is.
+    time_basis: Literal["calendar", "vintage", "unset"] | None = None
 
 
 # ── Flatten / standalone LCA ─────────────────────────────────────────────────

@@ -33,7 +33,7 @@ Backward compatibility:
 """
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -93,6 +93,11 @@ class Parameter(BaseModel):
     # parameter then sees the SAME draw, which is what keeps a shared driver
     # correlated across rows.
     uncertainty: ParamUncertainty | None = None
+    # WHICH YEAR a fleet run resolves this parameter at, wherever it is
+    # referenced: "calendar" (t) or "vintage" (v = t - age). ``None`` = inherit
+    # the enclosing BOM node's basis, then the stage default. Only a
+    # time-varying parameter (keyframes) can tell the two apart.
+    time_basis: Literal["calendar", "vintage"] | None = None
 
     @model_validator(mode="before")
     @classmethod

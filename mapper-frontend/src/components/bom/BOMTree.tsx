@@ -13,7 +13,8 @@ import { Button } from '../ui/Button'
 import { Badge } from '../ui/Badge'
 import { NumberInput } from '../ui/NumberInput'
 import { EcoinventLinker } from './EcoinventLinker'
-import type { BOMNode, EcoinventLink, MaterialEvolution, QuantityMilestone } from '../../api/client'
+import type { BOMNode, EcoinventLink, MaterialEvolution, QuantityMilestone, TimeBasis } from '../../api/client'
+import { STAGE_DEFAULT_BASIS, TimeBasisSelect } from '../ui/TimeBasisSelect'
 import { useParameterStore } from '../../stores/parameterStore'
 import { messageDialog } from '../ui/dialogs'
 import { IDENTIFIER_INPUT_PROPS } from '../ui/identifierInput'
@@ -32,9 +33,12 @@ interface BOMTreeProps {
   node: BOMNode
   depth?: number
   isRoot?: boolean
-  onPatch: (nodeId: string, patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null }) => Promise<void>
+  onPatch: (nodeId: string, patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null; time_basis?: TimeBasis | 'unset' }) => Promise<void>
   onAddChild: (parentId: string, child: BOMNode) => Promise<void>
   onDelete: (nodeId: string) => Promise<void>
+  /** The fleet time basis this node inherits (parent's effective basis).
+   *  Undefined on a root: it inherits the stage default for its scope. */
+  inheritedBasis?: TimeBasis | null
 }
 
 function projectLR(base: number, rate: number, baseYear: number, year: number): number {
@@ -59,7 +63,14 @@ function evolutionSummary(ev: MaterialEvolution | null | undefined): string {
   return 'Evolving'
 }
 
-export function BOMTree({ node, depth = 0, isRoot = false, onPatch, onAddChild, onDelete }: BOMTreeProps) {
+export function BOMTree({ node, depth = 0, isRoot = false, onPatch, onAddChild, onDelete, inheritedBasis }: BOMTreeProps) {
+  // A root inherits the stage default for its explicit scope. A root with no
+  // explicit scope is classified by name on the backend; that keyword table
+  // is not mirrored here, so the default is shown as "stage default".
+  const inherited: TimeBasis | null = isRoot
+    ? (node.scope ? STAGE_DEFAULT_BASIS[node.scope] : null)
+    : (inheritedBasis ?? null)
+  const effectiveBasis: TimeBasis | null = node.time_basis ?? inherited
   const [expanded, setExpanded] = useState(true)
   const [editing, setEditing] = useState(false)
   const initialAmount = node.quantity_expression ?? String(node.quantity)
@@ -413,6 +424,15 @@ export function BOMTree({ node, depth = 0, isRoot = false, onPatch, onAddChild, 
               </button>
             )}
 
+            {/* Fleet time basis: any row; inherited down the subtree. */}
+            <TimeBasisSelect
+              data-testid={`bom-time-basis-${nodeId}`}
+              value={node.time_basis ?? null}
+              inherited={inherited}
+              inheritedNote="stage default"
+              onChange={(next) => onPatch(nodeId, { time_basis: next ?? 'unset' })}
+            />
+
             {/* Evolution badge (materials only) */}
             {!isComponent && (() => {
               const ev = node.evolution
@@ -557,6 +577,7 @@ export function BOMTree({ node, depth = 0, isRoot = false, onPatch, onAddChild, 
               onPatch={onPatch}
               onAddChild={onAddChild}
               onDelete={onDelete}
+              inheritedBasis={effectiveBasis}
             />
           ))}
         </>

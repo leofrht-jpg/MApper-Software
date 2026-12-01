@@ -234,7 +234,10 @@ def test_the_flag_is_never_inferred_from_the_dict():
 
 def test_the_engine_states_the_flag_from_the_table_not_the_dict():
     src = (BACKEND / "core" / "dsm_lca_engine.py").read_text(encoding="utf-8")
-    assert src.count("levers_in_play=self._param_table is not None") == 2
+    # Three sites: the base and projected `_flatten`, and the time-basis
+    # resolver the vintage path flattens through. Each states the flag from
+    # the table.
+    assert src.count("levers_in_play=self._param_table is not None") == 3
 
 
 # ── The class guard ──────────────────────────────────────────────────────────

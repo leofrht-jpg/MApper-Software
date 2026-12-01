@@ -42,7 +42,7 @@ import {
   updateArchetype,
   updateBOMNode,
 } from '../api/client'
-import type { ArchetypeInclude, RowUncertainty } from '../api/client'
+import type { ArchetypeInclude, RowUncertainty, TimeBasis } from '../api/client'
 
 interface BOMStore {
   archetypes: ArchetypeSummary[]
@@ -78,7 +78,7 @@ interface BOMStore {
 
   addNode: (parentId: string | null, node: BOMNode) => Promise<void>
   addRootStage: (name: string) => Promise<void>
-  patchNode: (nodeId: string, patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null; uncertainty?: RowUncertainty | 'unset' }) => Promise<void>
+  patchNode: (nodeId: string, patch: { name?: string; quantity?: number; quantity_expression?: string | null; unit?: string; is_annual?: boolean; scope?: 'inflows' | 'stock' | 'outflows' | null; ecoinvent_activity?: EcoinventLink | null; evolution?: MaterialEvolution | null; uncertainty?: RowUncertainty | 'unset'; time_basis?: TimeBasis | 'unset' }) => Promise<void>
   removeNode: (nodeId: string) => Promise<void>
 
   flatten: (year?: number | null) => Promise<void>

@@ -381,7 +381,7 @@ async def validate(body: ValidateRequest) -> ValidateResult:
 # ── Excel template / import / export ────────────────────────────────────────
 
 
-_BASE_COLS = ["Name", "Base Value", "Unit", "Description", "Category"]
+_BASE_COLS = ["Name", "Base Value", "Unit", "Description", "Category", "Time Basis"]
 
 
 def _style_header(ws, n_cols: int) -> None:
@@ -406,7 +406,8 @@ def _build_workbook(table: ParameterTable | None) -> Workbook:
 
     if table and table.parameters:
         for p in table.parameters.values():
-            row = [p.name, p.base_value, p.unit or "", p.description or "", p.category or ""]
+            row = [p.name, p.base_value, p.unit or "", p.description or "", p.category or "",
+                   p.time_basis or ""]
             for s in scenarios:
                 row.append(p.scenario_overrides.get(s, ""))
             ws.append(row)
@@ -416,7 +417,7 @@ def _build_workbook(table: ParameterTable | None) -> Workbook:
         ws.append(["dk_annual_km", 15000, "km/yr", "Danish average annual driving distance", "Use Phase"])
         ws.append(["electricity_consumption_bev", 0.17, "kWh/km", "BEV electricity consumption per km", "Use Phase"])
 
-    widths = [28, 12, 12, 48, 16] + [14] * len(scenarios)
+    widths = [28, 12, 12, 48, 16, 12] + [14] * len(scenarios)
     for col, width in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = width
 
@@ -429,6 +430,7 @@ def _build_workbook(table: ParameterTable | None) -> Workbook:
         ["Unit", "Optional descriptive unit (kg, kWh/km, km/yr, …)."],
         ["Description", "Optional human-readable note."],
         ["Category", "Optional grouping label (Battery, Drivetrain, Use Phase, …)."],
+        ["Time Basis", "Fleet runs only: 'calendar' resolves the parameter at the simulation year, 'vintage' at the year the unit was built, wherever it is referenced. Blank inherits from the BOM row that references it, then the stage default (Manufacturing and End of Life vintage, Use Phase calendar). Only matters for a time-varying parameter."],
         ["<Scenario columns>", "One column per scenario. Leave a cell blank to inherit the Base Value; enter a number to override."],
         ["", ""],
         ["Using parameters in BOMs", "In a BOM's Quantity cell, write the parameter name or an expression like 'battery_mass_lfp * 0.35'. Supported: + - * / ** ( ) and min, max, abs, round, sum."],
@@ -516,7 +518,8 @@ async def import_table(file: UploadFile = File(...), mode: str = "replace") -> P
         return header.index(key) if key in header else -1
 
     unit_i, desc_i, cat_i = idx("Unit"), idx("Description"), idx("Category")
-    known_fixed = {"Name", "Base Value", "Value", "Unit", "Description", "Category"}
+    tb_i = idx("Time Basis")
+    known_fixed = {"Name", "Base Value", "Value", "Unit", "Description", "Category", "Time Basis"}
     scenario_columns = [
         (i, h) for i, h in enumerate(header)
         if h and h not in known_fixed
@@ -546,6 +549,14 @@ async def import_table(file: UploadFile = File(...), mode: str = "replace") -> P
         unit_v = row[unit_i] if 0 <= unit_i < len(row) else None
         desc_v = row[desc_i] if 0 <= desc_i < len(row) else None
         cat_v = row[cat_i] if 0 <= cat_i < len(row) else None
+        tb_raw = row[tb_i] if 0 <= tb_i < len(row) else None
+        tb_s = str(tb_raw).strip().lower() if tb_raw is not None else ""
+        time_basis = tb_s if tb_s in ("calendar", "vintage") else None
+        if tb_s and time_basis is None and tb_s != "inherit":
+            warnings.append(
+                f"Row {r_idx}: invalid Time Basis '{tb_raw}' for '{pname_s}'; must be "
+                f"calendar, vintage or blank (inherit). Ignored."
+            )
 
         overrides: dict[str, float] = {}
         for col_i, scen_name in scenario_columns:
@@ -568,6 +579,7 @@ async def import_table(file: UploadFile = File(...), mode: str = "replace") -> P
             description=str(desc_v).strip() if desc_v else None,
             category=str(cat_v).strip() if cat_v else None,
             scenario_overrides=overrides,
+            time_basis=time_basis,
         )
 
     scen_names = [h for _, h in scenario_columns]

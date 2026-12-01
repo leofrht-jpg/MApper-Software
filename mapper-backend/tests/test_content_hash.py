@@ -17,8 +17,10 @@ import pytest
 from mapper.core.content_hash import (
     BOM_NODE_EXCLUDED,
     BOM_NODE_FIELDS,
+    BOM_NODE_FIELDS_WHEN_SET,
     PARAM_EXCLUDED,
     PARAM_FIELDS,
+    PARAM_FIELDS_WHEN_SET,
     bom_hash,
     compare,
     parameter_table_hash,
@@ -227,7 +229,7 @@ def test_every_bom_node_field_is_decided():
     and forgotten).
     """
     fields = set(BOMNode.model_fields)
-    decided = set(BOM_NODE_FIELDS) | set(BOM_NODE_EXCLUDED)
+    decided = set(BOM_NODE_FIELDS) | set(BOM_NODE_FIELDS_WHEN_SET) | set(BOM_NODE_EXCLUDED)
     undecided = fields - decided
     assert not undecided, (
         f"BOMNode fields neither hashed nor excluded-with-a-reason: "
@@ -238,7 +240,7 @@ def test_every_bom_node_field_is_decided():
 
 def test_every_parameter_field_is_decided():
     fields = set(Parameter.model_fields)
-    decided = set(PARAM_FIELDS) | set(PARAM_EXCLUDED)
+    decided = set(PARAM_FIELDS) | set(PARAM_FIELDS_WHEN_SET) | set(PARAM_EXCLUDED)
     undecided = fields - decided
     assert not undecided, f"Parameter fields undecided: {sorted(undecided)}"
 

@@ -671,6 +671,10 @@ async def update_bom_node(arc_id: str, node_id: str, body: BOMNodeUpdate) -> BOM
     # modelling assumption travels with the row it justifies.
     if body.description is not None:
         node.description = None if body.description == "unset" else body.description
+    # Fleet time basis. "unset" returns the node to inheriting (nearest
+    # ancestor, else the stage default).
+    if body.time_basis is not None:
+        node.time_basis = None if body.time_basis == "unset" else body.time_basis
     if body.ecoinvent_activity is not None:
         node.ecoinvent_activity = body.ecoinvent_activity
         # Linking an activity makes a node a material.
@@ -1588,7 +1592,9 @@ def _run_dsm_lca_sync(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
     try:
         persistent = PersistentLCARunner()
 
-        def _pipeline(sim_result, cohort_map):
+        def _pipeline(sim_result, cohort_map, subsystem_name=None):
+            # A dependent subsystem tracks no ages: its vintage rows resolve
+            # at the calendar year, and the pipeline names each in `warnings`.
             return DSMLCAPipeline(
                 simulation_result=sim_result,
                 archetypes=archetypes,
@@ -1599,17 +1605,26 @@ def _run_dsm_lca_sync(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
                 year_end=body.year_end,
                 parameter_table=param_table,
                 parameter_scenario=param_scenario,
+                age_tracked=subsystem_name is None,
+                subsystem_name=subsystem_name,
             )
 
-        primary_results = _pipeline(sim, cohort_to_archetype).calculate(body.scope)
+        primary_pipeline = _pipeline(sim, cohort_to_archetype)
+        primary_results = primary_pipeline.calculate(body.scope)
+        setup_warnings.extend(primary_pipeline.warnings)
         if sub_sim_results:
             results_by_subsystem: dict[str, list[DSMLCAResult]] = {
                 system_id: primary_results,
             }
             for sub_id, sub_sim in sub_sim_results.items():
-                results_by_subsystem[sub_id] = _pipeline(
-                    sub_sim, sub_cohort_mappings[sub_id]
-                ).calculate(body.scope)
+                sub_pipeline = _pipeline(
+                    sub_sim, sub_cohort_mappings[sub_id],
+                    subsystem_name=dep_subs[sub_id].name,
+                )
+                results_by_subsystem[sub_id] = sub_pipeline.calculate(body.scope)
+                setup_warnings.extend(
+                    w for w in sub_pipeline.warnings if w not in setup_warnings
+                )
             results = aggregate_subsystem_results(results_by_subsystem)
             for r in results:
                 r.mfa_system_id = system_id
@@ -2512,6 +2527,7 @@ def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialF
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    setup_warnings.extend(primary.warnings)
 
     subsystems_meta: list[SubsystemRef] = []
     if sub_runs:
@@ -2533,10 +2549,13 @@ def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialF
                 year_start=body.year_start,
                 year_end=body.year_end,
                 group_by=body.group_by,
+                age_tracked=False,
+                subsystem_name=sub_name,
             )
         except ValueError as e:
             setup_warnings.append(f"Subsystem '{sub_name}': {e}")
             continue
+        setup_warnings.extend(w for w in sub_result.warnings if w not in setup_warnings)
         subsystems_meta.append(SubsystemRef(id=sub_id, name=sub_name))
         for m in sub_result.materials:
             m.subsystem_id = sub_id
@@ -3034,6 +3053,9 @@ _BOM_COLUMNS = [
     # Free-text provenance for the row. Round-trips so a modelling assumption
     # survives an export/re-import cycle -- the note is the whole point.
     "Description",
+    # Fleet time basis per row: 'calendar' or 'vintage'; blank inherits from
+    # the nearest ancestor, else the stage default.
+    "Time Basis",
     "Evolution Method",
     "Learning Rate",
     "Rebound Rate",
@@ -3145,6 +3167,7 @@ def _walk_for_export(
         link.name if link else "",
         link.location if link else "",
         node.description or "",
+        node.time_basis or "",
         ev_method,
         ev_lr,
         ev_rb,
@@ -3407,6 +3430,7 @@ async def download_bom_template() -> Response:
     instructions.append(["Parent", "Direct parent component name within the same Stage. Empty for stage roots."])
     instructions.append(["Name", "Node name."])
     instructions.append(["Description", "Optional free text for this row: a source, a modelling assumption. Informational only: it is kept, shown and exported again, and is not used in any calculation."])
+    instructions.append(["Time Basis", "Fleet runs only: which year this row and its children resolve at. 'calendar' = the simulation year; 'vintage' = the year the unit was built. Applies to the row's evolution and global levers, and to parameters in its Quantity that have no basis of their own. Blank inherits from the parent row; with nothing set, Manufacturing and End of Life use vintage and Use Phase / Maintenance use calendar. The background database always follows the calendar year."])
     instructions.append(["Type", "'component' or 'material'. Materials are leaves and may link to ecoinvent. A 'unit' of an archetype is whatever your system tracks: a discrete item (vehicle, building, machine, device) or a continuous quantity (kg, kWh, m³)."])
     instructions.append(["Quantity / Unit", "Numeric quantity (e.g. 53.0) OR a parameter expression (e.g. material_mass * 0.35). Expressions resolve against the active ParameterSet at pipeline time. Operators: + - * / ** ( ). Functions: min, max, abs, round, sum. Use whatever unit fits the material (kg, kWh, m³, kg-CO₂eq, …)."])
     instructions.append(["Ecoinvent *", "Populate Database + Code for materials to link them. Name and Location are informational."])
@@ -3767,6 +3791,16 @@ def _parse_bom_workbook(
         # Optional and free-text: a blank cell (or an older workbook with no
         # Description column at all) imports as no description, unchanged.
         row_description = str(col(row, "Description") or "").strip() or None
+        # Fleet time basis. Blank (or no column: an older workbook) inherits.
+        tb_cell = str(col(row, "Time Basis") or "").strip().lower()
+        row_time_basis: str | None = None
+        if tb_cell in ("calendar", "vintage"):
+            row_time_basis = tb_cell
+        elif tb_cell and tb_cell != "inherit":
+            warnings.append(
+                f"Row {r_idx}: invalid Time Basis '{tb_cell}'; must be calendar, "
+                f"vintage or blank (inherit). Ignored."
+            )
 
         node = BOMNode(
             name=name,
@@ -3779,6 +3813,7 @@ def _parse_bom_workbook(
             evolution=evolution,
             uncertainty=uncertainty,
             description=row_description,
+            time_basis=row_time_basis,
         )
 
         if not parent_name:

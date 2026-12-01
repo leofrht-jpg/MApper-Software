@@ -3,6 +3,18 @@
 Open items, newest release first. The developer's own running list lives
 outside the repository; this file holds items recorded from work done in it.
 
+## Unreleased
+
+- [ ] **Material Flows ignores keyframed parameters and global levers.**
+  `bom.material_flows` resolves archetypes once at `year=None` and passes no
+  parameter table to `compute_material_flows`, so a keyframed parameter takes
+  its `base_value` in every year and a lever multiplies by 1. Impact
+  Assessment resolves both per year. Found while adding the vintage time basis
+  (which Material Flows does follow for MaterialEvolution, and agrees with the
+  projected pipeline there). Pre-existing; no live project has keyframes or
+  levers. Fix by giving Material Flows the table and the resolver's
+  per-year values, like the fleet pipeline.
+
 ## 0.3.2
 
 - [ ] **Multi-item Uncertainty tab blank in the packaged app (walkthrough 5,

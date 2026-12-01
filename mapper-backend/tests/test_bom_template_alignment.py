@@ -52,7 +52,8 @@ def test_the_template_header_is_the_column_definition():
     ws = _template()["BOM"]
     header = [c.value for c in ws[1]]
     assert header == _MULTI_BOM_COLUMNS == ["archetype_name", *_BOM_COLUMNS]
-    assert len(header) == 27 and header.index("Basis") == 3
+    # 28 since the per-row "Time Basis" column (vintage time resolution).
+    assert len(header) == 28 and header.index("Basis") == 3
     # every example row is exactly as wide as the header
     assert {len(r) for r in ws.iter_rows(min_row=2, values_only=True)} == {len(header)}
 

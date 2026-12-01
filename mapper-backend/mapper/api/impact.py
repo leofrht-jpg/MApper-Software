@@ -547,7 +547,14 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     simple_label=interpolate,
                 )
 
-                def _make_pipeline_local(sim_result, cohort_map):
+                def _make_pipeline_local(sim_result, cohort_map, subsystem_name=None):
+                    # A dependent subsystem's simulation tracks no ages, so it
+                    # cannot resolve a row at its vintage; the pipeline then
+                    # resolves at the calendar year and says so per row.
+                    sub_kwargs = {
+                        "age_tracked": subsystem_name is None,
+                        "subsystem_name": subsystem_name,
+                    }
                     if mode == "projected":
                         return ProjectedDSMLCAPipeline(
                             simulation_result=sim_result,
@@ -564,6 +571,7 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                             # not as body.base_db.
                             fallback_base_db=body.base_db or (scenario.base_db if scenario else None),
                             temporal_mode=body.temporal_mode,
+                            **sub_kwargs,
                         )
                     return DSMLCAPipeline(
                         simulation_result=sim_result,
@@ -575,18 +583,26 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                         year_end=body.year_end,
                         parameter_table=param_table,
                         parameter_scenario=param_scenario,
+                        **sub_kwargs,
                     )
 
                 primary_pipeline = _make_pipeline_local(sim, cohort_to_archetype)
                 primary_results = primary_pipeline.calculate(body.scope)
+                run_warnings: list[str] = list(primary_pipeline.warnings)
 
                 if sub_sim_results:
                     results_by_subsystem: dict[str, list] = {
                         body.mfa_system_id: primary_results,
                     }
                     for sub_id, sub_sim in sub_sim_results.items():
-                        sub_pipeline = _make_pipeline_local(sub_sim, sub_cohort_mappings[sub_id])
+                        sub_pipeline = _make_pipeline_local(
+                            sub_sim, sub_cohort_mappings[sub_id],
+                            subsystem_name=dep_subs[sub_id].name,
+                        )
                         results_by_subsystem[sub_id] = sub_pipeline.calculate(body.scope)
+                        run_warnings.extend(
+                            w for w in sub_pipeline.warnings if w not in run_warnings
+                        )
                     sc_results = aggregate_subsystem_results(results_by_subsystem)
                     for r in sc_results:
                         r.mfa_system_id = body.mfa_system_id
@@ -613,7 +629,7 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     parameter_set_id=body.parameter_set_id,
                     dsm_scenario_id=resolved_dsm_scenario_id,
                     year_to_database=yr_to_db,
-                    warnings=setup_warnings,
+                    warnings=setup_warnings + run_warnings,
                 )
                 sc_out = ImpactAssessmentResult(
                     task_id=task_id, meta=sc_meta, results=sc_results,
@@ -650,6 +666,14 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                         ScenarioProjectedResult(scenario=sc, result=sc_result)
                     )
                 elapsed = round(time.perf_counter() - t0, 2)
+                # Run warnings (time-basis notes) live on each scenario's meta;
+                # the wrapper carries their union so a reader of the envelope
+                # sees them too.
+                run_extra: list[str] = []
+                for sr in scenario_results:
+                    for w in sr.result.meta.warnings:
+                        if w not in setup_warnings and w not in run_extra:
+                            run_extra.append(w)
                 wrapper_meta = ImpactAssessmentMeta(
                     mode=mode,
                     mfa_system_id=body.mfa_system_id,
@@ -661,7 +685,7 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     parameter_set_id=body.parameter_set_id,
                     dsm_scenario_id=resolved_dsm_scenario_id,
                     year_to_database={},
-                    warnings=setup_warnings,
+                    warnings=setup_warnings + run_extra,
                 )
                 out_multi = MultiScenarioProjectedImpactResult(
                     task_id=task_id,

@@ -50,7 +50,7 @@ import { StackedTotalTooltip } from '../charts/StackedTotalTooltip'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
-import { indicatorLabel, methodPath } from '../../utils/methodLabels'
+import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
 
 const COHORT_SEP = '|'
 
@@ -956,7 +956,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
                 <div style={{ display: 'flex', flexDirection: 'column', maxHeight: 600, overflowY: 'auto' }}>
                   {displayResults.map((r, i) => {
                     const active = i === selectedResultIndex
-                    const label = indicatorLabel(r.method) || r.method_label || `Method ${i + 1}`
+                    const label = indicatorLabelIn(r.method, displayResults.map((x) => x.method)) || r.method_label || `Method ${i + 1}`
                     return (
                       <button
                         key={i}

@@ -26,7 +26,8 @@ describe('registry entries are well formed', () => {
   it('has the entries (a backend code count plus the frontend-origin ones)', () => {
     expect(entries.length).toBeGreaterThan(60)
     expect(entries.filter(([, e]) => e.origin === 'frontend').map(([c]) => c).sort()).toEqual([
-      'import_cancelled', 'import_failed', 'import_task_lost', 'method_install_failed', 'method_install_warnings',
+      'import_cancelled', 'import_failed', 'import_task_lost', 'lcia_file_refused', 'method_install_failed',
+      'method_install_warnings',
     ])
   })
 

@@ -118,7 +118,6 @@
   "src/components/impact/GroupedVintagePanel.tsx | raw-button-labelled | Remove ${v.vintage_label || v.display_name}": 1,
   "src/components/impact/MethodLibrary.tsx | raw-button | ": 1,
   "src/components/impact/MethodLibrary.tsx | raw-button | ei": 1,
-  "src/components/impact/MethodLibrary.tsx | raw-button | library Library Upload Custom (.xlsx)": 1,
   "src/components/impact/MultiProductLCA.tsx | raw-button | ": 5,
   "src/components/impact/MultiProductLCA.tsx | raw-button | Run uncertainty": 1,
   "src/components/impact/MultiProductLineChart.tsx | raw-button | ": 2,

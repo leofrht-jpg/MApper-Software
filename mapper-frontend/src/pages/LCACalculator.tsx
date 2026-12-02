@@ -76,7 +76,7 @@ import type {
 import { CHART_PALETTE as CHART_COLORS } from '../utils/chartColors'
 import { StopButton } from '../components/ui/StopButton'
 import { useCancellableTask } from '../hooks/useCancellableTask'
-import { indicatorLabel, methodPath } from '../utils/methodLabels'
+import { indicatorLabel, indicatorLabelIn, methodPath } from '../utils/methodLabels'
 
 type FUMode = 'archetype' | 'activity'
 type Scope = 'inflows' | 'stock' | 'outflows' | 'all'
@@ -1628,7 +1628,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     <div style={{ maxHeight: 500, overflowY: 'auto' }}>
                       {actResult.results.map((r, i) => {
                         const active = i === actResultIndex
-                        const label = indicatorLabel(r.method) || r.method_label || `Method ${i + 1}`
+                        const label = indicatorLabelIn(r.method, actResult.results.map((x) => x.method)) || r.method_label || `Method ${i + 1}`
                         return (
                           <button
                             key={i}
@@ -1766,7 +1766,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                           </thead>
                           <tbody>
                             {actResult.results.map((r, i) => {
-                              const label = indicatorLabel(r.method) || r.method_label
+                              const label = indicatorLabelIn(r.method, actResult.results.map((x) => x.method)) || r.method_label
                               return (
                                 <tr
                                   key={i}
@@ -1863,7 +1863,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     <div style={{ maxHeight: 500, overflowY: 'auto' }}>
                       {arcResult.results.map((r, i) => {
                         const active = i === arcResultIndex
-                        const label = indicatorLabel(r.method) || r.method_label || `Method ${i + 1}`
+                        const label = indicatorLabelIn(r.method, arcResult.results.map((x) => x.method)) || r.method_label || `Method ${i + 1}`
                         return (
                           <button
                             key={i}
@@ -1935,7 +1935,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                               </thead>
                               <tbody>
                                 {arcResult.results.map((r, i) => {
-                                  const label = indicatorLabel(r.method) || r.method_label
+                                  const label = indicatorLabelIn(r.method, arcResult.results.map((x) => x.method)) || r.method_label
                                   return (
                                     <tr
                                       key={i}
@@ -2042,7 +2042,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                               </thead>
                               <tbody>
                                 {arcResult.results.map((r, mi) => {
-                                  const label = indicatorLabel(r.method) || r.method_label
+                                  const label = indicatorLabelIn(r.method, arcResult.results.map((x) => x.method)) || r.method_label
                                   const scores = comparisonTable.map((ct) => ct.scores[mi]?.score ?? 0)
                                   const minVal = Math.min(...scores)
                                   const maxVal = Math.max(...scores)

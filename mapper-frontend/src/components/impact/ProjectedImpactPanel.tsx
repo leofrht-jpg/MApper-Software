@@ -46,7 +46,7 @@ import { tightStackedDomain } from '../charts/yAxisDomain'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
-import { indicatorLabel, methodPath } from '../../utils/methodLabels'
+import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
 
 
 const fmtCount = (n: number) => {
@@ -1533,7 +1533,7 @@ function ProjectedImpactPanelImpl() {
                 <div style={{ display: 'flex', flexDirection: 'column', maxHeight: 600, overflowY: 'auto' }}>
                   {projectedResult.results.map((r, i) => {
                     const active = i === selectedResultIdx
-                    const label = indicatorLabel(r.method) || r.method_label || `Method ${i + 1}`
+                    const label = indicatorLabelIn(r.method, projectedResult.results.map((x) => x.method)) || r.method_label || `Method ${i + 1}`
                     return (
                       <button
                         key={i}

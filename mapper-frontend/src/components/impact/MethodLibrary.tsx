@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Download, Trash2, Upload, AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react'
+import { X, Download, Trash2, Upload, AlertTriangle, CheckCircle2, ExternalLink, Eye, Loader2 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { DetailsToggle } from '../ui/DetailsToggle'
 import { Diagnostic } from '../ui/Diagnostic'
@@ -19,9 +19,14 @@ import {
   cancelTask,
   connectToLcaInstallTask,
   getLcaMethodLibrary,
+  installEcoinventLciaFile,
   installLcaMethod,
+  previewEcoinventLciaFile,
   uninstallLcaMethod,
   uploadCustomLcaMethod,
+  type EcoinventFileInstallReport,
+  type EcoinventFileMethodPreview,
+  type EcoinventFilePreview,
   type LCIAInstallMessage,
   type LCIAInstallReport,
   type LCIALibraryResponse,
@@ -31,6 +36,7 @@ import { StopButton } from '../ui/StopButton'
 import { confirmDialog, isDialogOpen } from '../ui/dialogs'
 import { useBackdropDismiss } from '../ui/useBackdropDismiss'
 import { IDENTIFIER_INPUT_PROPS } from '../ui/identifierInput'
+import { displayMethod, methodKey } from '../../utils/methodLabels'
 
 interface MethodLibraryProps {
   onClose: () => void
@@ -47,9 +53,13 @@ interface InstallProgress {
   stopping: boolean
   warnings: string[]
   method_tuples: string[][]
-  report: LCIAInstallReport | null
+  report: LCIAInstallReport | EcoinventFileInstallReport | null
   startedAt: number
 }
+
+/** The library installers' report (bw2io families), as opposed to the ecoinvent file's. */
+const libraryReport = (r: InstallProgress['report']): LCIAInstallReport | null =>
+  r && 'cfs_found' in r ? r : null
 
 const labelCol: React.CSSProperties = {
   fontSize: 'var(--text-xs)',
@@ -73,7 +83,15 @@ const inputStyle: React.CSSProperties = {
   outline: 'none',
 }
 
-type TabKey = 'library' | 'custom'
+type TabKey = 'library' | 'ecoinvent' | 'custom'
+
+const TAB_LABEL: Record<TabKey, string> = {
+  library: 'Library',
+  ecoinvent: 'Install from ecoinvent LCIA file',
+  custom: 'Upload Custom (.xlsx)',
+}
+
+const ECOINVENT_TASK = '__ecoinvent_file__'
 
 export function MethodLibrary({ onClose }: MethodLibraryProps) {
   const backdrop = useBackdropDismiss(onClose)
@@ -282,25 +300,28 @@ export function MethodLibrary({ onClose }: MethodLibraryProps) {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-6)', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-          {(['library', 'custom'] as TabKey[]).map((k) => {
+        <div role="tablist" style={{ display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-6)', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
+          {(['library', 'ecoinvent', 'custom'] as TabKey[]).map((k) => {
             const active = tab === k
             return (
-              <button
+              <Button
                 key={k}
+                variant="ghost"
+                role="tab"
+                aria-selected={active}
+                data-testid={`method-library-tab-${k}`}
                 onClick={() => setTab(k)}
                 style={{
-                  background: 'transparent', border: 'none',
+                  borderRadius: 0, border: 'none',
                   borderBottom: active ? '2px solid var(--mod-lca)' : '2px solid transparent',
-                  padding: 'var(--space-2) var(--space-3)',
-                  fontSize: 'var(--text-sm)',
-                  fontWeight: active ? 600 : 500,
+                  padding: 'var(--space-2) var(--space-3)', height: 'auto',
+                  fontSize: 'var(--text-sm)', fontWeight: active ? 600 : 500,
                   color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  cursor: 'pointer', marginBottom: -1,
+                  marginBottom: -1,
                 }}
               >
-                {k === 'library' ? 'Library' : 'Upload Custom (.xlsx)'}
-              </button>
+                {TAB_LABEL[k]}
+              </Button>
             )
           })}
         </div>
@@ -340,6 +361,32 @@ export function MethodLibrary({ onClose }: MethodLibraryProps) {
               </Section>
             </>
           )}
+
+          <div style={{ display: tab === 'ecoinvent' ? 'block' : 'none' }}>
+            <EcoinventLciaFilePanel
+              projectVersion={library?.detected_ecoinvent_version ?? null}
+              supportedVersions={library?.supported_ecoinvent_versions ?? []}
+              task={tasks[ECOINVENT_TASK]}
+              onCancel={() => handleCancel(ECOINVENT_TASK)}
+              onInstall={async (file, masterData, methods, version) => {
+                try {
+                  const res = await installEcoinventLciaFile(file, masterData, methods, version)
+                  attachSocket(ECOINVENT_TASK, res.task_id)
+                } catch (e) {
+                  const msg = e instanceof Error ? e.message : String(e)
+                  setTasks((prev) => ({
+                    ...prev,
+                    [ECOINVENT_TASK]: {
+                      method_id: ECOINVENT_TASK, task_id: '', stage: 'error', pct: 0,
+                      done: true, error: msg.trim() || 'The install failed and the server gave no reason.',
+                      cancelled: false, stopping: false,
+                      warnings: [], method_tuples: [], report: null, startedAt: Date.now(),
+                    },
+                  }))
+                }
+              }}
+            />
+          </div>
 
           {tab === 'custom' && (
             <CustomUploadPanel
@@ -397,7 +444,11 @@ const oneLine: React.CSSProperties = { overflow: 'hidden', textOverflow: 'ellips
 
 /** The one line a warning box shows while collapsed: the skipped share when the install report has it. */
 function warningSummary(task: InstallProgress): string {
-  const r = task.report
+  const eco = task.report && !('cfs_found' in task.report) ? task.report : null
+  if (eco && eco.factors > 0 && eco.skipped > 0) {
+    return `${(100 * eco.skipped / eco.factors).toFixed(1)}% of factors skipped`
+  }
+  const r = libraryReport(task.report)
   if (r && r.cfs_found > 0 && r.cfs_skipped > 0) {
     return `${(100 * r.cfs_skipped / r.cfs_found).toFixed(1)}% of factors skipped`
   }
@@ -632,14 +683,17 @@ function MethodRow({ method, task, supportedEi, detectedEi, versionPickerOpen, o
           {!about.full && about.moreSource && (
             <div data-testid={`factor-source-${method.id}`} style={{ color: 'var(--text-tertiary)' }}>{about.moreSource}</div>
           )}
-          {isDone && task!.report && (
-            <div data-testid={`install-report-${method.id}`} style={{ color: 'var(--text-secondary)' }}>
-              {task!.report.methods_registered} method{task!.report.methods_registered === 1 ? '' : 's'} registered ·{' '}
-              {task!.report.cfs_found.toLocaleString()} characterisation factors found ·{' '}
-              {task!.report.cfs_linked.toLocaleString()} linked ·{' '}
-              {task!.report.cfs_skipped.toLocaleString()} skipped
-            </div>
-          )}
+          {isDone && libraryReport(task!.report) && (() => {
+            const r = libraryReport(task!.report)!
+            return (
+              <div data-testid={`install-report-${method.id}`} style={{ color: 'var(--text-secondary)' }}>
+                {r.methods_registered} method{r.methods_registered === 1 ? '' : 's'} registered ·{' '}
+                {r.cfs_found.toLocaleString()} characterisation factors found ·{' '}
+                {r.cfs_linked.toLocaleString()} linked ·{' '}
+                {r.cfs_skipped.toLocaleString()} skipped
+              </div>
+            )
+          })()}
         </div>
       </DetailsToggle>
     </div>
@@ -789,6 +843,359 @@ function CustomUploadPanel({ task, onSubmit, onCancel }: CustomUploadPanelProps)
             </ul>
           )}
         </div>
+      )}
+    </div>
+  )
+}
+
+// ── Install from an ecoinvent LCIA implementation file ──────────────────────
+
+/** Install from ecoinvent's own "LCIA Implementation" workbook.
+ *
+ *  The user supplies the workbook and the release's ElementaryExchanges.xml.
+ *  The backend (#266) links every factor by flow UUID and reports, writing
+ *  nothing, what an install would do; this panel shows that report, lets the
+ *  user pick methods, and installs them under the family tag the backend adds
+ *  (`[ecoinvent 3.10 LCIA]`), next to every other method. Nothing is
+ *  overwritten: a method already registered under its tagged name cannot be
+ *  selected, and the backend refuses it anyway.
+ *
+ *  Every rule lives in the backend. This panel restates none: versions,
+ *  linking, skip reasons and the tagged names all come from the preview.
+ */
+
+/** Short names for the backend's skip reason codes; the full sentence is in `skip_reasons`. */
+const REASON_SHORT: Record<string, string> = {
+  not_in_biosphere3: 'not in biosphere3',
+  biosphere3_compartment_differs: 'other compartment',
+  conflicting_duplicate: 'conflicting duplicate',
+}
+const reasonShort = (code: string) => REASON_SHORT[code] ?? code
+
+const FILES_HELP =
+  'Both files come from the same ecoinvent release download. The workbook is "LCIA Implementation <version>.xlsx". ' +
+  'The master data is MasterData/ElementaryExchanges.xml in the release folder. Each factor is linked by the ' +
+  'flow\'s UUID, so the master data must be the same release as the workbook and the project.'
+
+const NAMES_HELP =
+  'Each method is installed under its own name with the release tag added to the family, so it sits next to the ' +
+  'bundled methods and never replaces one. Uninstall removes exactly what was installed.'
+
+const small: React.CSSProperties = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }
+const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)' }
+
+interface EcoinventPanelProps {
+  /** The project's ecoinvent release, from the library. null when it cannot be told. */
+  projectVersion: string | null
+  supportedVersions: string[]
+  task: InstallProgress | undefined
+  onInstall: (file: File, masterData: File, methods: string[][], ecoinventVersion: string | null) => Promise<void>
+  onCancel: () => void
+}
+
+function FilePick({ label, accept, file, onChange, testId }: {
+  label: string; accept: string; file: File | null; onChange: (f: File | null) => void; testId: string
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <label style={{
+        display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px',
+        borderRadius: 'var(--radius-md)', border: '1px solid var(--border-default)', cursor: 'pointer',
+        fontSize: 'var(--text-sm)', backgroundColor: 'var(--bg-elevated)', whiteSpace: 'nowrap',
+      }}>
+        <Upload size={14} /> {label}
+        <input
+          data-testid={testId}
+          type="file"
+          accept={accept}
+          style={{ display: 'none' }}
+          onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <span style={{ ...small, color: 'var(--text-tertiary)' }} data-testid={`${testId}-name`}>
+        {file ? file.name : 'No file chosen'}
+      </span>
+    </div>
+  )
+}
+
+function skippedText(row: EcoinventFileMethodPreview): string {
+  const parts = Object.entries(row.skipped).filter(([, n]) => n > 0)
+  return parts.map(([code, n]) => `${n.toLocaleString()} ${reasonShort(code)}`).join(', ')
+}
+
+function EcoinventLciaFilePanel({ projectVersion, supportedVersions, task, onInstall, onCancel }: EcoinventPanelProps) {
+  const [file, setFile] = useState<File | null>(null)
+  const [masterData, setMasterData] = useState<File | null>(null)
+  const [version, setVersion] = useState<string>('')
+  const [previewing, setPreviewing] = useState(false)
+  const [previewStartedAt, setPreviewStartedAt] = useState(0)
+  const [preview, setPreview] = useState<EcoinventFilePreview | null>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+
+  const isRunning = !!task && !task.done
+  const isDone = !!task?.done && !task.error && !task.cancelled
+  const report = task?.report && !('cfs_found' in task.report) ? task.report as EcoinventFileInstallReport : null
+  // Tagged tuples this session's install registered: shown as installed without a second preview.
+  const justInstalled = useMemo(
+    () => new Set(isDone ? (task?.method_tuples ?? []).map(methodKey) : []),
+    [isDone, task?.method_tuples],
+  )
+  const isInstalled = (row: EcoinventFileMethodPreview) =>
+    row.already_installed || justInstalled.has(methodKey(row.installs_as))
+  const selectable = (row: EcoinventFileMethodPreview) => !isInstalled(row) && row.linked > 0
+
+  const chosenVersion = projectVersion ?? (version || null)
+
+  const runPreview = async () => {
+    setLocalError(null)
+    setRefusal(null)
+    if (!file || !masterData) { setLocalError('Choose the LCIA workbook and ElementaryExchanges.xml.'); return }
+    if (!projectVersion && !version) { setLocalError('Choose the project\'s ecoinvent release.'); return }
+    setPreview(null)
+    setSelected(new Set())
+    setPreviewing(true)
+    setPreviewStartedAt(Date.now())
+    try {
+      setPreview(await previewEcoinventLciaFile(file, masterData, chosenVersion))
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      setRefusal(msg.trim() || 'The preview failed and the server gave no reason.')
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const toggle = (row: EcoinventFileMethodPreview) => {
+    const k = methodKey(row.method)
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(k)) next.delete(k)
+      else next.add(k)
+      return next
+    })
+  }
+
+  const toggleFamily = (rows: EcoinventFileMethodPreview[], on: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      for (const r of rows) {
+        if (!selectable(r)) continue
+        const k = methodKey(r.method)
+        if (on) next.add(k)
+        else next.delete(k)
+      }
+      return next
+    })
+  }
+
+  const selectedRows = preview
+    ? preview.families.flatMap((f) => f.methods).filter((r) => selected.has(methodKey(r.method)) && selectable(r))
+    : []
+
+  const install = async () => {
+    if (!file || !masterData || selectedRows.length === 0) return
+    await onInstall(file, masterData, selectedRows.map((r) => r.method), chosenVersion)
+    setSelected(new Set())
+  }
+
+  return (
+    <div data-testid="ecoinvent-file-panel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...small }}>
+        Install methods from ecoinvent&apos;s own LCIA implementation file, linked to this project by flow UUID.
+        <InfoButton label="About the two files" data-testid="ecoinvent-file-help">{FILES_HELP}</InfoButton>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+        <FilePick label="LCIA workbook (.xlsx)" accept=".xlsx" file={file} testId="ecoinvent-file-workbook"
+                  onChange={(f) => { setFile(f); setPreview(null); setRefusal(null) }} />
+        <FilePick label="ElementaryExchanges.xml" accept=".xml" file={masterData} testId="ecoinvent-file-master"
+                  onChange={(f) => { setMasterData(f); setPreview(null); setRefusal(null) }} />
+        <div style={small} data-testid="ecoinvent-file-project-version">
+          {projectVersion
+            ? <>Project: ecoinvent <strong>{projectVersion}</strong></>
+            : (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                Project&apos;s ecoinvent release (not detected):
+                <select
+                  data-testid="ecoinvent-file-version"
+                  value={version}
+                  onChange={(e) => setVersion(e.target.value)}
+                  style={{ height: 26, fontSize: 'var(--text-xs)', backgroundColor: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)' }}
+                >
+                  <option value="">Choose</option>
+                  {supportedVersions.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </label>
+            )}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <Button variant="secondary" onClick={runPreview} disabled={previewing || isRunning} data-testid="ecoinvent-file-preview">
+          {previewing ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />} Preview
+        </Button>
+        {previewing && (
+          <ElapsedCounter startedAt={previewStartedAt} style={{ ...mono, ...small, color: 'var(--text-tertiary)' }} />
+        )}
+      </div>
+
+      {localError && <div data-testid="ecoinvent-file-local-error" style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>{localError}</div>}
+
+      {refusal && (
+        <Diagnostic
+          code="lcia_file_refused"
+          severity="error"
+          params={{ value: refusal }}
+          message={refusal}
+          data-testid="ecoinvent-file-refusal"
+        />
+      )}
+
+      {preview && (
+        <div data-testid="ecoinvent-file-preview-result" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div style={small} data-testid="ecoinvent-file-versions">
+            File: ecoinvent <strong>{preview.ecoinvent_version}</strong> · project: ecoinvent{' '}
+            <strong>{projectVersion ?? chosenVersion}</strong> · master data {preview.master_data_file_name}
+          </div>
+          <div style={small} data-testid="ecoinvent-file-totals">
+            {preview.totals.methods.toLocaleString()} methods · {preview.totals.factors.toLocaleString()} factors ·{' '}
+            {preview.totals.linked.toLocaleString()} linked · {preview.totals.skipped.toLocaleString()} skipped
+            {' '}({preview.totals.skipped_used_by_project.toLocaleString()} of the skipped flows used in this project)
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...small }}>
+            Installs as <span style={mono} data-testid="ecoinvent-file-tag">{`<family> ${preview.tag}`}</span>
+            <InfoButton label="About the installed names" data-testid="ecoinvent-file-names-help">{NAMES_HELP}</InfoButton>
+            <InfoButton label="About the skip reasons" data-testid="ecoinvent-file-reasons-help">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {Object.entries(preview.skip_reasons).map(([code, text]) => (
+                  <div key={code}><strong>{reasonShort(code)}</strong>: {text}</div>
+                ))}
+              </div>
+            </InfoButton>
+          </div>
+
+          {preview.families.map((fam) => {
+            const pickable = fam.methods.filter(selectable)
+            const nSel = fam.methods.filter((r) => selected.has(methodKey(r.method)) && selectable(r)).length
+            const allOn = pickable.length > 0 && nSel === pickable.length
+            return (
+              <div key={fam.family} data-testid={`ecoinvent-family-${fam.family}`} style={{
+                border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)',
+              }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    data-testid={`ecoinvent-family-check-${fam.family}`}
+                    checked={allOn}
+                    disabled={pickable.length === 0 || isRunning}
+                    onChange={(e) => toggleFamily(fam.methods, e.target.checked)}
+                  />
+                  <span>{fam.family}</span>
+                  <span style={{ ...small, fontWeight: 400 }}>
+                    {nSel} of {fam.methods.length} selected · {fam.linked.toLocaleString()} of {fam.factors.toLocaleString()} factors linked
+                  </span>
+                </label>
+                <div style={{ ...small, color: 'var(--text-tertiary)', marginLeft: 24 }}>
+                  as <span style={mono}>{fam.installs_as}</span>
+                </div>
+                <DetailsToggle label="Methods" data-testid={`ecoinvent-family-methods-${fam.family}`}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                    {fam.methods.map((row) => {
+                      const k = methodKey(row.method)
+                      const installed = isInstalled(row)
+                      const skipped = skippedText(row)
+                      return (
+                        <label key={k} data-testid={`ecoinvent-method-${k}`} style={{
+                          display: 'grid', gridTemplateColumns: '18px 1fr auto', gap: 8, alignItems: 'baseline',
+                          fontSize: 'var(--text-xs)', color: 'var(--text-primary)',
+                        }}>
+                          <input
+                            type="checkbox"
+                            data-testid={`ecoinvent-method-check-${k}`}
+                            checked={selected.has(k) && selectable(row)}
+                            disabled={!selectable(row) || isRunning}
+                            onChange={() => toggle(row)}
+                          />
+                          <span title={row.installs_as.join(' › ')}>
+                            {displayMethod(row.method).slice(1).join(' / ')}
+                            <span style={{ color: 'var(--text-tertiary)' }}> · {row.unit}</span>
+                          </span>
+                          <span style={{ ...mono, color: 'var(--text-secondary)', textAlign: 'right' }} data-testid={`ecoinvent-method-counts-${k}`}>
+                            {row.linked.toLocaleString()} / {row.factors.toLocaleString()} linked
+                            {skipped && <> · skipped {skipped}</>}
+                            {row.skipped_used_by_project > 0 && <> · {row.skipped_used_by_project} used here</>}
+                            {installed && <span data-testid={`ecoinvent-method-installed-${k}`} style={{ color: 'var(--success, #10b981)' }}> · Already installed</span>}
+                            {!installed && row.linked === 0 && <span style={{ color: 'var(--warning)' }}> · nothing links</span>}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </DetailsToggle>
+              </div>
+            )
+          })}
+
+          {preview.skipped_flows.length > 0 && (
+            <DetailsToggle label={`Skipped flows (${preview.skipped_flows.length.toLocaleString()})`} data-testid="ecoinvent-file-skipped-flows">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4, maxHeight: 240, overflow: 'auto' }}>
+                {preview.skipped_flows.map((f) => (
+                  <div key={`${f.reason}|${f.uuid}|${f.name}|${f.compartment}|${f.subcompartment}`} style={{ ...small, ...mono }}>
+                    {f.name} ({f.compartment} / {f.subcompartment}) · {reasonShort(f.reason)}{f.used_by_project ? ' · used here' : ''}
+                  </div>
+                ))}
+              </div>
+            </DetailsToggle>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Button
+              variant="primary"
+              onClick={install}
+              disabled={selectedRows.length === 0 || isRunning}
+              data-testid="ecoinvent-file-install"
+              style={{ backgroundColor: 'var(--mod-lca)' }}
+            >
+              {isRunning ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+              {isRunning ? task!.stage : `Install ${selectedRows.length} selected`}
+            </Button>
+            {isRunning && (
+              <>
+                <ElapsedCounter startedAt={task!.startedAt} style={{ ...mono, ...small, color: 'var(--text-tertiary)' }} />
+                <StopButton taskId={task!.task_id || null} state={task!.stopping ? 'stopping' : 'running'} onClick={onCancel} />
+              </>
+            )}
+          </div>
+          {isRunning && (
+            <div style={{ height: 4, backgroundColor: 'var(--bg-elevated)', borderRadius: 2, overflow: 'hidden' }}>
+              <div style={{ height: '100%', width: `${Math.round(task!.pct * 100)}%`, backgroundColor: 'var(--mod-lca)', transition: 'width 0.2s' }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {task?.error && (
+        <Diagnostic code="method_install_failed" severity="error" message={task.error} data-testid="ecoinvent-file-install-error" />
+      )}
+      {task?.cancelled && <div style={small}>Install cancelled. Nothing was installed.</div>}
+      {isDone && (
+        <div data-testid="ecoinvent-file-report" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-sm)', color: 'var(--success, #10b981)' }}>
+          <CheckCircle2 size={14} />
+          Installed {task!.method_tuples.length} method{task!.method_tuples.length === 1 ? '' : 's'}
+          {report && <span style={{ ...small }}> · {report.factors.toLocaleString()} factors · {report.linked.toLocaleString()} linked · {report.skipped.toLocaleString()} skipped</span>}
+        </div>
+      )}
+      {isDone && task!.warnings.length > 0 && (
+        <Diagnostic
+          code="method_install_warnings"
+          severity="warning"
+          params={{ value: report && report.factors > 0 ? `${(100 * report.skipped / report.factors).toFixed(1)}% of factors skipped` : `${task!.warnings.length} warning${task!.warnings.length === 1 ? '' : 's'}` }}
+          message={task!.warnings.join('\n')}
+          data-testid="ecoinvent-file-install-warnings"
+        />
       )}
     </div>
   )

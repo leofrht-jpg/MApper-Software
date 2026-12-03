@@ -4891,7 +4891,7 @@ export interface LCIAInstallTask {
 
 export type LCIAInstallMessage =
   | { type: 'progress'; stage: string; pct: number }
-  | { type: 'done'; method_tuples: string[][]; warnings: string[]; report?: LCIAInstallReport | null }
+  | { type: 'done'; method_tuples: string[][]; warnings: string[]; report?: LCIAInstallReport | EcoinventFileInstallReport | null }
   | { type: 'error'; error: string }
   | { type: 'cancelled'; task_id: string }
 
@@ -4930,6 +4930,93 @@ export async function uploadCustomLcaMethod(
     try { detail = (await res.json()).detail ?? (await res.text()) } catch { detail = await res.text() }
     throw new Error(detail || `POST /impact/methods/install-custom failed: ${res.status}`)
   }
+  return res.json()
+}
+
+/** One method of an ecoinvent LCIA implementation file, as the preview reports it. */
+export interface EcoinventFileMethodPreview {
+  /** The workbook's own tuple (what the install call names). */
+  method: string[]
+  /** The tuple it gets in this project: the family carries the release tag. */
+  installs_as: string[]
+  unit: string
+  factors: number
+  linked: number
+  /** Skipped factors by reason code (see `skip_reasons`). */
+  skipped: Record<string, number>
+  /** Skipped flows that an exchange in this project's databases actually uses. */
+  skipped_used_by_project: number
+  already_installed: boolean
+}
+
+export interface EcoinventFilePreview {
+  file_name: string
+  sha256: string
+  ecoinvent_version: string
+  master_data_file_name: string
+  master_data_sha256: string
+  tag: string
+  method_id: string
+  totals: { factors: number; linked: number; skipped: number; skipped_used_by_project: number; methods: number }
+  skip_reasons: Record<string, string>
+  families: { family: string; installs_as: string; methods: EcoinventFileMethodPreview[]; factors: number; linked: number }[]
+  skipped_flows: { reason: string; name: string; compartment: string; subcompartment: string; uuid: string; used_by_project: boolean }[]
+}
+
+/** The install report of an ecoinvent LCIA file (the `done` frame's `report`). */
+export interface EcoinventFileInstallReport {
+  factors: number
+  linked: number
+  skipped: number
+}
+
+/** The message a failed upload response carries, never empty: the backend's `detail`
+ *  (a string, or an object with a `message`), else the body, else the status. */
+async function uploadFailureMessage(res: Response, what: string): Promise<string> {
+  const text = await res.text().catch(() => '')
+  let detail: unknown = null
+  try { detail = JSON.parse(text)?.detail } catch { /* not JSON */ }
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (detail && typeof detail === 'object') {
+    const msg = (detail as { message?: unknown }).message
+    if (typeof msg === 'string' && msg.trim()) return msg
+    return JSON.stringify(detail)
+  }
+  if (text.trim()) return text.trim()
+  return `${what} failed (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}).`
+}
+
+function ecoinventFileForm(file: File, masterData: File, ecoinventVersion?: string | null): FormData {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('master_data', masterData)
+  fd.append('ecoinvent_version', ecoinventVersion ?? '')
+  return fd
+}
+
+/** What installing this ecoinvent LCIA file would do in the current project. Writes nothing. */
+export async function previewEcoinventLciaFile(
+  file: File, masterData: File, ecoinventVersion?: string | null,
+): Promise<EcoinventFilePreview> {
+  const res = await fetch(`${API_BASE}/impact/methods/ecoinvent-file/preview`, _withProjectHeader({
+    method: 'POST',
+    body: ecoinventFileForm(file, masterData, ecoinventVersion),
+  }))
+  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The preview'))
+  return res.json()
+}
+
+/** Install the selected methods (the workbook's own, untagged tuples) next to the others. */
+export async function installEcoinventLciaFile(
+  file: File, masterData: File, methods: string[][], ecoinventVersion?: string | null,
+): Promise<LCIAInstallTask> {
+  const fd = ecoinventFileForm(file, masterData, ecoinventVersion)
+  fd.append('methods', JSON.stringify(methods))
+  const res = await fetch(`${API_BASE}/impact/methods/ecoinvent-file/install`, _withProjectHeader({
+    method: 'POST',
+    body: fd,
+  }))
+  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The install'))
   return res.json()
 }
 

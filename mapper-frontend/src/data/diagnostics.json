@@ -728,5 +728,15 @@
     "anchor": "diag-import-task-lost",
     "origin": "frontend",
     "surface": "import-wizard"
+  },
+  "lcia_file_refused": {
+    "title": "ecoinvent LCIA file refused",
+    "summary": "Refused: {value}",
+    "cause": "The workbook, the master data or the project cannot be used together: another ecoinvent release, a file that is not the LCIA implementation workbook, or master data from a different release.",
+    "fix": "Use the LCIA workbook and the ElementaryExchanges.xml of the release this project holds. Nothing was written.",
+    "severity": "error",
+    "anchor": "diag-lcia-file-refused",
+    "origin": "frontend",
+    "surface": "method-library"
   }
 }

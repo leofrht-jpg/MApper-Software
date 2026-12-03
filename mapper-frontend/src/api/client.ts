@@ -721,6 +721,39 @@ export class HttpError extends Error {
   }
 }
 
+/** A refusal whose FastAPI `detail` is an object with an `error` code: the UI keys on
+ * `code`, never on the message text, and reads the other fields (database, archetypes). */
+export class CodedHttpError extends HttpError {
+  code: string
+  data: Record<string, unknown>
+  constructor(status: number, code: string, message: string, data: Record<string, unknown>) {
+    super(status, message)
+    this.name = 'CodedHttpError'
+    this.code = code
+    this.data = data
+  }
+}
+
+/** POST/DELETE that keeps a structured refusal: `CodedHttpError` when `detail.error` is a
+ * code, `HttpError` with a never-empty message otherwise. */
+async function requestCoded<T>(path: string, options: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
+  if (res.ok) return res.json()
+  const body = await res.text()
+  if (res.status === 409 && body.includes('project_state_mismatch') && _onProjectMismatch) {
+    _onProjectMismatch(_extractDetail(body))
+  }
+  try {
+    const detail = JSON.parse(body)?.detail
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.error === 'string') {
+      throw new CodedHttpError(res.status, detail.error, String(detail.message || detail.error), detail)
+    }
+  } catch (e) {
+    if (e instanceof CodedHttpError) throw e
+  }
+  throw new HttpError(res.status, _extractDetail(body) || `Request failed (HTTP ${res.status} ${res.statusText})`)
+}
+
 function _extractDetail(body: string): string {
   // FastAPI returns JSON like {"detail": "..."}; pull out the message so
   // callers don't surface a raw JSON blob to the UI.
@@ -1419,17 +1452,62 @@ export async function validateEcoinventCredentials(
   })
 }
 
+/** Only with the user's explicit Replace: delete the existing database (after an
+ * optional project backup into `backupDir`) and import again. */
+export interface ImportReplaceOptions {
+  replaceExisting?: boolean
+  backupDir?: string | null
+}
+
+function _replaceFields(opts?: ImportReplaceOptions) {
+  return opts?.replaceExisting
+    ? { replace_existing: true, backup_dir: opts.backupDir || null }
+    : {}
+}
+
+/** Starting an import refuses an existing database name with a `CodedHttpError`
+ * whose code is `database_exists` and whose data is a `DatabaseReferences`. */
 export async function startEcoinventImport(
   username: string,
   password: string,
   version: string,
   system_model: string,
+  opts?: ImportReplaceOptions,
 ): Promise<TaskStartedResponse> {
-  return request<TaskStartedResponse>('/ecoinvent/import', {
+  return requestCoded<TaskStartedResponse>('/ecoinvent/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, version, system_model }),
+    body: JSON.stringify({ username, password, version, system_model, ..._replaceFields(opts) }),
   })
+}
+
+/** A biosphere3 flow matched to the release's flow by UUID and categories although
+ * its name or unit label differs (left as it is; the exchanges link by UUID). */
+export interface RenamedFlow {
+  code: string
+  categories: string[]
+  name_in_project: string
+  unit_in_project: string
+  name_in_release: string
+  unit_in_release: string
+}
+
+/** What deleting or replacing a database affects. */
+export interface DatabaseReferences {
+  database: string
+  archetypes: { id: string; name: string; rows: number }[]
+  derived: string[]
+  deletable?: boolean
+  refusal?: string | null
+  authored?: boolean
+}
+
+export async function getDatabaseReferences(name: string): Promise<DatabaseReferences> {
+  return request<DatabaseReferences>(`/databases/${encodeURIComponent(name)}/references`)
+}
+
+export async function deleteDatabase(name: string): Promise<{ deleted: string }> {
+  return requestCoded<{ deleted: string }>(`/databases/${encodeURIComponent(name)}`, { method: 'DELETE' })
 }
 
 /** What an ecoinvent import did with the release's biosphere exchanges. */
@@ -1444,6 +1522,13 @@ export interface EcoinventImportSummary {
   /** Non-empty when any exchange was dropped that is not on bw2io's drop-by-design list. */
   warning: string
   message: string
+  /** Flows matched by UUID and categories despite a different name or unit label. */
+  flows_renamed?: number
+  renamed_flows?: RenamedFlow[]
+  /** Set on a FAILED replace: `import_failed_after_delete`, with the backup path if one was made. */
+  error?: string
+  database?: string
+  backup?: string | null
 }
 
 export async function getEcoinventImportSummary(taskId: string): Promise<EcoinventImportSummary> {
@@ -1468,11 +1553,12 @@ export async function browseEcoinventFolder(path: string): Promise<BrowseFolderR
 export async function startEcoinventLocalImport(
   db_name: string,
   dirpath: string,
+  opts?: ImportReplaceOptions,
 ): Promise<TaskStartedResponse> {
-  return request<TaskStartedResponse>('/ecoinvent/import-local', {
+  return requestCoded<TaskStartedResponse>('/ecoinvent/import-local', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ db_name, dirpath }),
+    body: JSON.stringify({ db_name, dirpath, ..._replaceFields(opts) }),
   })
 }
 
@@ -4858,6 +4944,9 @@ export interface LCIAMethodInfo {
   removable?: boolean | null
   /** One plain sentence on where the characterisation factors come from. */
   factor_source?: string | null
+  /** An ecoinvent LCIA file install found by its tag, with no record for this project. */
+  found_by_tag?: boolean
+  tagged_methods?: string[][]
 }
 
 /** What installing a family that links factors to biosphere3 did with its factors. */
@@ -5020,8 +5109,11 @@ export async function installEcoinventLciaFile(
   return res.json()
 }
 
-export async function uninstallLcaMethod(method_id: string): Promise<{ method_id: string; tuples_removed: number }> {
-  const res = await fetch(`${API_BASE}/impact/methods/${encodeURIComponent(method_id)}`, _withProjectHeader({
+/** `byTag`: remove the methods found by their `[ecoinvent <version> LCIA]` tag, for an
+ * install this project has no record of (a copied project). Listed to the user first. */
+export async function uninstallLcaMethod(method_id: string, opts?: { byTag?: boolean }): Promise<{ method_id: string; tuples_removed: number }> {
+  const q = opts?.byTag ? '?by_tag=true' : ''
+  const res = await fetch(`${API_BASE}/impact/methods/${encodeURIComponent(method_id)}${q}`, _withProjectHeader({
     method: 'DELETE',
   }))
   if (!res.ok) throw new Error(await res.text())

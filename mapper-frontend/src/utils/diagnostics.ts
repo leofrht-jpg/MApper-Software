@@ -36,6 +36,7 @@ export type DiagnosticSurface =
   | 'authored-excel'
   | 'method-library'
   | 'import-wizard'
+  | 'database-explorer'
   | 'help-only'
 
 export const DIAGNOSTICS = registry as Record<string, DiagnosticEntry>

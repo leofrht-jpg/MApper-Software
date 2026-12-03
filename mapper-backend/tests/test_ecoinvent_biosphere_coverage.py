@@ -150,8 +150,11 @@ def test_the_added_flows_are_shaped_like_a_fresh_import(old_project, release):
 
 
 def test_a_conflicting_flow_stops_the_import_and_changes_nothing(bw_project, release):
+    """A conflict is the release's code with DIFFERENT categories (a rename is
+    not: see test_safe_ecoinvent_import.py)."""
     old = _old_biosphere()
-    old[(BIO, "f1-co2")] = {**old[(BIO, "f1-co2")], "name": "Carbon dioxide, renamed in 3.10"}
+    old[(BIO, "f1-co2")] = {**old[(BIO, "f1-co2")], "name": "Carbon dioxide, renamed in 3.10",
+                            "categories": ("water", "surface water")}
     bw2data.Database(BIO).write(old)
     before = _rows(BIO)
 
@@ -160,18 +163,18 @@ def test_a_conflicting_flow_stops_the_import_and_changes_nothing(bw_project, rel
         ei_api._import_local_worker(task, DB, str(release))
 
     msg = str(exc.value)
-    assert "new project" in msg and "Carbon dioxide, renamed in 3.10" in msg
-    assert "Carbon dioxide, fossil" in msg
+    assert "new project" in msg and "Carbon dioxide, renamed in 3.10" in msg and "f1-co2" in msg
+    assert "different categories" in msg
+    assert "['water', 'surface water']" in msg and "['air', 'urban air close to ground']" in msg
     assert _rows(BIO) == before, "biosphere3 was changed by a refused import"
     assert DB not in bw2data.databases, "a database was written by a refused import"
     # the wizard shows the last progress message when the task fails
     assert task.message == msg
 
 
-@pytest.mark.parametrize("field,value", [("unit", "megajoule"), ("categories", ("water",))])
-def test_unit_and_categories_conflicts_stop_it_too(bw_project, release, field, value):
+def test_a_categories_conflict_on_another_flow_stops_it_too(bw_project, release):
     old = _old_biosphere()
-    old[(BIO, "f2-ch4")] = {**old[(BIO, "f2-ch4")], field: value}
+    old[(BIO, "f2-ch4")] = {**old[(BIO, "f2-ch4")], "categories": ("water",)}
     bw2data.Database(BIO).write(old)
     with pytest.raises(BiosphereConflict):
         ei_api._import_local_worker(Task(task_id="t"), DB, str(release))
@@ -263,7 +266,7 @@ def test_credentials_route_adds_flows_and_reports(old_project, credentials_route
 
 def test_credentials_route_stops_on_a_conflict(bw_project, credentials_route):
     old = _old_biosphere()
-    old[(BIO, "f1-co2")] = {**old[(BIO, "f1-co2")], "unit": "gram"}
+    old[(BIO, "f1-co2")] = {**old[(BIO, "f1-co2")], "categories": ("soil",)}
     bw2data.Database(BIO).write(old)
     with pytest.raises(BiosphereConflict):
         ei_api._import_worker(Task(task_id="t"), "u", "p", "fixture", "cutoff")
@@ -278,8 +281,11 @@ def test_credentials_route_on_a_fresh_project(bw_project, credentials_route):
 
 def test_both_routes_use_the_one_implementation():
     import inspect
-    for fn in (ei_api._import_worker, ei_api._import_local_worker):
-        src = inspect.getsource(fn)
+    # each worker plus the half it hands the read-and-write to (split out so a
+    # replace can report a failure after its delete)
+    for fn, rest in ((ei_api._import_worker, ei_api._read_and_write_release),
+                     (ei_api._import_local_worker, ei_api._read_and_write_local)):
+        src = inspect.getsource(fn) + inspect.getsource(rest)
         assert "BiosphereAudit(" in src and "_reconcile_biosphere(" in src and "_finish(" in src
         assert "link_biosphere" not in src and "reconcile(" not in src.replace("_reconcile_biosphere(", "")
 

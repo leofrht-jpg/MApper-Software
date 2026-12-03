@@ -1655,6 +1655,39 @@ error.
   a formula cell. Use `_put` (neutralise, then set the cell type to string).
 - **Don't let the template's example rows import.** They are marked, coloured and refused.
 
+## An import never overwrites a database: delete first, then import
+
+bw2io's `write_database` overwrites by default, and with bw2data 3.6.6 the
+overwrite of a database with more than 500 activities runs `Database.delete`
+inside its own open transaction: the `VACUUM` raises "cannot VACUUM from within
+a transaction" and the rollback does NOT restore the deleted rows. Measured on a
+copy of a real project (2026-12-03): ecoinvent 3.10 left registered with 0
+activities. `tests/test_safe_ecoinvent_import.py::test_bw2data_overwrite_is_the_trap_this_avoids`
+keeps that as a measurement.
+
+- Both import routes refuse an existing name (409 `database_exists`, with the
+  archetypes linked to it and the databases derived from it) unless the request
+  says `replace_existing`. The worker checks again.
+- A replace backs up (`database_admin.backup_project`, bw2io's archive format,
+  into a folder the user picks), deletes through `database_admin.delete_database`
+  (refuses inside an open transaction, checks nothing is left), then imports into
+  a free name. A failure after the delete sets `task.result.error =
+  import_failed_after_delete` with the backup path.
+- #202's biosphere rule is code + categories. A different name or unit label
+  under the same code is a rename, linked by UUID and listed in the summary
+  (`flows_renamed`, `renamed_flows`); only different categories refuse.
+- `DELETE /api/databases/{name}` deletes any database through the same function;
+  biosphere3 only when it is the last one, an authored database only through its
+  own route.
+
+#### What NOT to do
+
+- **Don't call `write_database` on a name that exists.** Delete it first, outside
+  any transaction, and check it is gone.
+- **Don't go back to name + unit + categories as the flow identity.** ecoinvent's
+  UUID is the identity; 398 flows of a 3.9-era biosphere3 carry 3.10's UUIDs under
+  older names, and the old rule refused every such project.
+
 ## LCIA Method Library
 
 Users can extend the built-in LCIA methods (EF, ReCiPe, CML, TRACI, IPCC, …) with additional characterisation factor sets via **Impact Assessment → Method Library**:

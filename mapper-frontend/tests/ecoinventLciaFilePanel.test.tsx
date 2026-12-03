@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { MethodLibrary } from '../src/components/impact/MethodLibrary'
+import { DialogHost, __resetDialogsForTests } from '../src/components/ui/dialogs'
 import * as client from '../src/api/client'
 import { disambiguatedLabels, indicatorLabels, methodKey } from '../src/utils/methodLabels'
 import { relPosix } from './helpers/relPosix'
@@ -332,5 +333,36 @@ describe('the label rule reaches the UI', () => {
       expect(options).toContain(H)
       expect(options).toContain(`${H} ${TAG}`)
     })
+  })
+})
+
+describe('Uninstall in a copied project (no install record, found by tag)', () => {
+  beforeEach(() => __resetDialogsForTests())
+  it('lists the tagged methods first, then removes exactly those by tag', async () => {
+    const tagged = [[`${H} ${TAG}`, ...GWP], [`${H} ${TAG}`, ...ACID]]
+    library = [{ ...ECO_ENTRY, category_count: 2, found_by_tag: true, tagged_methods: tagged }]
+    const un = vi.spyOn(client, 'uninstallLcaMethod').mockResolvedValue({ method_id: 'ecoinvent_lcia_3_10', tuples_removed: 2 })
+    render(<><MethodLibrary onClose={() => {}} /><DialogHost /></>)
+    const row = await screen.findByTestId('method-row-ecoinvent_lcia_3_10')
+    await click(within(row).getByRole('button', { name: /Uninstall/ }))
+    const dialog = screen.getByRole('alertdialog')
+    const list = within(dialog).getByTestId('uninstall-by-tag-list').textContent ?? ''
+    expect(list).toContain('no install record')
+    expect(list).toContain(`${H} ${TAG} / climate change / global warming potential (GWP100)`)
+    expect(list).toContain(`${H} ${TAG} / acidification: terrestrial`)
+    expect(un).not.toHaveBeenCalled()
+    await click(within(dialog).getByRole('button', { name: 'Uninstall' }))
+    expect(un).toHaveBeenCalledWith('ecoinvent_lcia_3_10', { byTag: true })
+  })
+
+  it('a recorded install is uninstalled the usual way, never by tag', async () => {
+    library = [ECO_ENTRY]
+    const un = vi.spyOn(client, 'uninstallLcaMethod').mockResolvedValue({ method_id: 'ecoinvent_lcia_3_10', tuples_removed: 1 })
+    render(<><MethodLibrary onClose={() => {}} /><DialogHost /></>)
+    const row = await screen.findByTestId('method-row-ecoinvent_lcia_3_10')
+    await click(within(row).getByRole('button', { name: /Uninstall/ }))
+    expect(within(screen.getByRole('alertdialog')).queryByTestId('uninstall-by-tag-list')).toBeNull()
+    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Uninstall' }))
+    expect(un).toHaveBeenCalledWith('ecoinvent_lcia_3_10')
   })
 })

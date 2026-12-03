@@ -22,8 +22,13 @@ mixed them with unlinked technosphere exchanges.
 ``BiosphereAudit`` does two things for a route:
 
 * before the import, compares the release's flow list with the existing
-  ``biosphere3`` and ADDS the missing flows (never modifies or deletes one), or
-  refuses when an existing flow has the same code but a different identity;
+  ``biosphere3`` and ADDS the missing flows (never modifies or deletes one). A
+  flow is identified by its code (the release's UUID) and its categories: the
+  same code with the same categories is the same flow whatever its name or unit
+  label (ecoinvent renames flows between releases, and the 3.9-era list bw2io
+  ships labels five manganese flows "Manganese-55, kBq"), so those are linked
+  by UUID and listed in the summary. Only the same code with DIFFERENT
+  categories is a conflict, and that refuses the import;
 * around the import, counts the biosphere exchanges found, dropped by design,
   linked and dropped for want of a flow, so the result says what happened.
 """
@@ -33,21 +38,22 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-#: Fields that make a flow the same flow. A code (uuid) that maps to a different
-#: name, unit or categories is not a flow we can safely extend around.
-_IDENTITY = ("name", "unit", "categories")
+#: What makes a flow with the release's code the same flow: its categories. A
+#: different name or unit label under the same code and categories is a rename
+#: (reported, linked by UUID); different categories are a conflict (refused).
+_IDENTITY = ("categories",)
 
 #: Longest list of conflicting flows quoted in the error message.
 _MAX_QUOTED = 5
 
 
 class BiosphereConflict(RuntimeError):
-    """An existing biosphere3 flow has the same code as a release flow but not
-    the same name, unit or categories."""
+    """An existing biosphere3 flow has the same code as a release flow but
+    different categories."""
 
 
-def _identity(name: Any, unit: Any, categories: Any) -> tuple:
-    return (name, unit, tuple(categories or ()))
+def _categories(categories: Any) -> tuple:
+    return tuple(categories or ())
 
 
 def find_elementary_exchanges_xml(*candidates: Path) -> Path | None:
@@ -79,6 +85,10 @@ class BiosphereAudit:
     existing_flow_count: int = 0
     flows_missing: int = 0
     flows_added: int = 0
+    #: Flows matched by code and categories although their name or unit label
+    #: differs from the release's; linked by UUID, left as they are.
+    flows_renamed: int = 0
+    renamed_flows: list[dict] = field(default_factory=list)
     exchanges_found: int = 0
     dropped_by_design: int = 0
     exchanges_linked: int = 0
@@ -90,24 +100,32 @@ class BiosphereAudit:
     # ── before the import ────────────────────────────────────────────────────
 
     def reconcile(self, xml_path: Path | None) -> None:
-        """Add the release's flows that ``biosphere3`` lacks. Raises
-        ``BiosphereConflict`` (and writes nothing) when a flow it does have
-        disagrees with the release about what that code is."""
+        """Add the release's flows that ``biosphere3`` lacks and list the ones
+        matched despite a different name or unit. Raises ``BiosphereConflict``
+        (and writes nothing) when a flow it does have has the release's code
+        but different categories."""
         import bw2data
 
         if xml_path is None:
             return
         wanted = release_flows(self.bio_db_name, xml_path)
         bio = bw2data.Database(self.bio_db_name)
-        existing = {a["code"]: _identity(a["name"], a["unit"], a.get("categories")) for a in bio}
+        existing = {a["code"]: (a.get("name"), a.get("unit"), _categories(a.get("categories"))) for a in bio}
 
-        missing, conflicts = [], []
+        missing, conflicts, renamed = [], [], []
         for ds in wanted:
             have = existing.get(ds["code"])
             if have is None:
                 missing.append(ds)
-            elif have != _identity(ds["name"], ds["unit"], ds.get("categories")):
+            elif have[2] != _categories(ds.get("categories")):
                 conflicts.append((ds, have))
+            elif (have[0], have[1]) != (ds.get("name"), ds.get("unit")):
+                renamed.append({
+                    "code": ds["code"],
+                    "categories": list(have[2]),
+                    "name_in_project": have[0], "unit_in_project": have[1],
+                    "name_in_release": ds.get("name"), "unit_in_release": ds.get("unit"),
+                })
 
         self.coverage_checked = True
         self.release_flow_count = len(wanted)
@@ -116,17 +134,19 @@ class BiosphereAudit:
 
         if conflicts:
             quoted = "; ".join(
-                f"{have[0]} {list(have[2])} [{have[1]}] is {ds['name']} {list(ds.get('categories') or ())} "
-                f"[{ds['unit']}] in the release"
+                f"{have[0]} ({ds['code']}) is in {list(have[2])} here and in "
+                f"{list(ds.get('categories') or ())} in the release"
                 for ds, have in conflicts[:_MAX_QUOTED]
             )
             more = f" (and {len(conflicts) - _MAX_QUOTED} more)" if len(conflicts) > _MAX_QUOTED else ""
             raise BiosphereConflict(
                 f"Import stopped, nothing was changed: {len(conflicts)} flow(s) in this project's "
-                f"'{self.bio_db_name}' have the same code as a flow in this ecoinvent release but a "
-                f"different name, unit or categories: {quoted}{more}. Adding the release's flows to it "
-                "would mix two definitions of the same flow. Import this release into a new project."
+                f"'{self.bio_db_name}' have the same code as a flow in this ecoinvent release but "
+                f"different categories: {quoted}{more}. Adding the release's flows to it would mix two "
+                "definitions of the same flow. Import this release into a new project."
             )
+        self.flows_renamed = len(renamed)
+        self.renamed_flows = renamed
         if missing:
             self.flows_added = _add_flows(self.bio_db_name, missing)
 
@@ -193,6 +213,9 @@ class BiosphereAudit:
             checked = "Biosphere coverage was not checked (ElementaryExchanges.xml not found). "
         else:
             checked = f"{self.flows_added:,} flows added to '{self.bio_db_name}'. "
+            if self.flows_renamed:
+                checked += (f"{self.flows_renamed:,} flows matched by UUID although their name or unit "
+                            "differs from the release's. ")
         tail = (
             f"Biosphere exchanges: {self.exchanges_found:,} found, {self.dropped_by_design:,} dropped by "
             f"design, {self.exchanges_linked:,} linked, {self.exchanges_dropped:,} dropped."

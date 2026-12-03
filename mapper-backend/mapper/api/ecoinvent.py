@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, WebSocket
 
 import ecoinvent_interface as ei
 
+from mapper.core import database_admin
 from mapper.core.ecoinvent_biosphere import BiosphereAudit, BiosphereConflict, find_elementary_exchanges_xml
 from mapper.core.tasks import Task, create_task, get_task, run_in_thread
 from mapper.models.schemas import (
@@ -107,6 +108,91 @@ async def validate_credentials(body: ValidateCredentialsRequest) -> ValidateCred
     return ValidateCredentialsResponse(valid=valid, versions=versions, message=message)
 
 
+# ── An existing database is never overwritten silently ──────────────────────
+
+
+def database_references(db_name: str) -> dict:
+    """What refers to ``db_name`` in the current project: archetypes with BOM
+    rows linked to it (rows per archetype) and databases derived from it."""
+    import bw2data
+
+    from mapper.api.bom import _proj_archetypes
+
+    project = str(bw2data.projects.current)
+    return {
+        "database": db_name,
+        "archetypes": database_admin.archetype_links(_proj_archetypes(project).values(), db_name),
+        "derived": database_admin.derived_databases(db_name, project),
+    }
+
+
+def _check_target(db_name: str, replace_existing: bool, backup_dir: str | None) -> None:
+    """Route-level refusal, before any task starts: an existing name needs the
+    user's explicit Replace, and a backup folder must be usable."""
+    import bw2data
+
+    if db_name == database_admin.BIOSPHERE:
+        raise HTTPException(status_code=400, detail=f"An ecoinvent database cannot be imported under the name '{db_name}'.")
+    if db_name in bw2data.databases and not replace_existing:
+        raise HTTPException(status_code=409, detail={
+            "error": "database_exists",
+            "message": (
+                f"A database named '{db_name}' already exists in this project, so nothing was imported. "
+                "Choose Replace existing database to delete it and import again, or use another name."
+            ),
+            **database_references(db_name),
+        })
+    if replace_existing and backup_dir:
+        dest = Path(backup_dir).expanduser()
+        if dest.exists() and not dest.is_dir():
+            raise HTTPException(status_code=400, detail=f"The backup folder '{backup_dir}' is a file, not a folder.")
+        if not dest.exists() and not dest.parent.is_dir():
+            raise HTTPException(status_code=400, detail=f"The backup folder '{backup_dir}' cannot be created: its parent folder does not exist.")
+
+
+def _prepare_replace(task: Task, db_name: str, replace_existing: bool, backup_dir: str | None) -> tuple[bool, str | None]:
+    """In the worker, before anything is written: refuse an existing name the
+    user did not choose to replace (the route checked too; this closes the gap
+    between the two), and back up the project when asked. Returns
+    ``(the database exists and will be replaced, backup path or None)``."""
+    import bw2data
+
+    exists = db_name in bw2data.databases
+    if exists and not replace_existing:
+        raise RuntimeError(f"A database named '{db_name}' already exists in this project, so nothing was imported.")
+    if exists:
+        database_admin.check_deletable(db_name)
+    backup = None
+    if exists and backup_dir:
+        task.update("backup", 0.02, f"Backing up the project to {backup_dir} before replacing '{db_name}'…")
+        backup = str(database_admin.backup_project(backup_dir))
+        task.update("backup", 0.04, f"Project backed up to {backup}.")
+    return exists, backup
+
+
+def _delete_for_replace(task: Task, db_name: str, progress: float) -> None:
+    task.update("deleting", progress, f"Deleting the existing '{db_name}' before importing it again…")
+    database_admin.delete_database(db_name)
+
+
+def _failed_after_delete(task: Task, db_name: str, backup: str | None, exc: BaseException) -> RuntimeError:
+    """The plain statement of the one outcome a replace must never hide."""
+    import bw2data
+
+    where = (
+        f"The backup made before the delete is {backup}; restore it with bw2io.restore_project_directory."
+        if backup else "No backup was made."
+    )
+    state = (
+        f"What is now called '{db_name}' in the project is incomplete; do not use it."
+        if db_name in bw2data.databases else f"The project no longer has '{db_name}'."
+    )
+    msg = f"The existing database '{db_name}' was deleted, and the import then failed: {exc}. {state} {where}"
+    task.result = {"error": "import_failed_after_delete", "database": db_name, "backup": backup, "message": msg}
+    task.update("error", task.progress, msg)
+    return RuntimeError(msg)
+
+
 def _reconcile_biosphere(task: Task, audit: BiosphereAudit, xml_path: Path | None) -> None:
     """Add the release's flows that the project's biosphere3 lacks, or stop.
 
@@ -128,7 +214,8 @@ def _reconcile_biosphere(task: Task, audit: BiosphereAudit, xml_path: Path | Non
         )
 
 
-def _import_worker(task: Task, username: str, password: str, version: str, system_model: str) -> dict:
+def _import_worker(task: Task, username: str, password: str, version: str, system_model: str,
+                   replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     import bw2data
     import bw2io
 
@@ -149,6 +236,9 @@ def _import_worker(task: Task, username: str, password: str, version: str, syste
             release_type=ei.ReleaseType.ecospold,
         )
 
+    db_name = f"ecoinvent-{version}-{system_model}"
+    replacing, backup = _prepare_replace(task, db_name, replace_existing, backup_dir)
+
     bio_db_name = "biosphere3"
     if bio_db_name not in bw2data.databases:
         with _heartbeat(task, "biosphere", 0.35, "Importing biosphere database…"):
@@ -165,8 +255,21 @@ def _import_worker(task: Task, username: str, password: str, version: str, syste
     audit = BiosphereAudit(bio_db_name)
     _reconcile_biosphere(task, audit, lci_path / "MasterData" / "ElementaryExchanges.xml")
 
+    if replacing:
+        _delete_for_replace(task, db_name, 0.40)
+    try:
+        return _read_and_write_release(task, audit, lci_path, db_name, bio_db_name, version, system_model)
+    except Exception as exc:
+        if replacing:
+            raise _failed_after_delete(task, db_name, backup, exc) from exc
+        raise
+
+
+def _read_and_write_release(task: Task, audit: BiosphereAudit, lci_path: Path, db_name: str, bio_db_name: str,
+                            version: str, system_model: str) -> dict:
+    import bw2io
+
     spold_count = _count_spold_files(lci_path / "datasets")
-    db_name = f"ecoinvent-{version}-{system_model}"
     # use_mp=False, as in the local-folder import: a multiprocessing pool has no
     # timeout and crashes on macOS inside a FastAPI worker. Reading is sequential,
     # so it is slower, and the constructor is where the .spold files are read.
@@ -228,6 +331,7 @@ async def import_summary(task_id: str) -> dict:
 
 @router.post("/ecoinvent/import", response_model=TaskStartedResponse)
 async def start_import(body: ImportEcoinventRequest) -> TaskStartedResponse:
+    _check_target(f"ecoinvent-{body.version}-{body.system_model}", body.replace_existing, body.backup_dir)
     task = create_task()
     run_in_thread(
         task,
@@ -236,6 +340,8 @@ async def start_import(body: ImportEcoinventRequest) -> TaskStartedResponse:
         body.password,
         body.version,
         body.system_model,
+        body.replace_existing,
+        body.backup_dir,
     )
     return TaskStartedResponse(task_id=task.task_id, status="started")
 
@@ -259,7 +365,8 @@ async def browse_folder(body: BrowseFolderRequest) -> BrowseFolderResponse:
     return BrowseFolderResponse(valid=True, spold_count=count, path=str(path), message="ok")
 
 
-def _import_local_worker(task: Task, db_name: str, dirpath: str) -> dict:
+def _import_local_worker(task: Task, db_name: str, dirpath: str,
+                         replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     """Import ecospold2 activities from a local folder.
 
     Keeping ``use_mp=False`` is mandatory — multiprocessing crashes on macOS
@@ -276,6 +383,8 @@ def _import_local_worker(task: Task, db_name: str, dirpath: str) -> dict:
     spold_count = _count_spold_files(path)
     if spold_count == 0:
         raise RuntimeError(f"No .spold files found in '{dirpath}'.")
+
+    replacing, backup = _prepare_replace(task, db_name, replace_existing, backup_dir)
 
     task.update("biosphere", 0.05, "Checking biosphere database…")
     bio_db_name = "biosphere3"
@@ -301,6 +410,20 @@ def _import_local_worker(task: Task, db_name: str, dirpath: str) -> dict:
 
     audit = BiosphereAudit(bio_db_name)
     _reconcile_biosphere(task, audit, bio_xml)
+
+    if replacing:
+        _delete_for_replace(task, db_name, 0.15)
+    try:
+        return _read_and_write_local(task, audit, path, db_name, bio_db_name, spold_count)
+    except Exception as exc:
+        if replacing:
+            raise _failed_after_delete(task, db_name, backup, exc) from exc
+        raise
+
+
+def _read_and_write_local(task: Task, audit: BiosphereAudit, path: Path, db_name: str, bio_db_name: str,
+                          spold_count: int) -> dict:
+    import bw2io
 
     task.update("importing", 0.20, f"Reading {spold_count:,} .spold files…")
     ei_import = bw2io.SingleOutputEcospold2Importer(
@@ -376,8 +499,9 @@ async def start_local_import(body: ImportLocalEcoinventRequest) -> TaskStartedRe
     if not name:
         raise HTTPException(status_code=400, detail="db_name is required")
 
+    _check_target(name, body.replace_existing, body.backup_dir)
     task = create_task()
-    run_in_thread(task, _import_local_worker, name, str(path))
+    run_in_thread(task, _import_local_worker, name, str(path), body.replace_existing, body.backup_dir)
     return TaskStartedResponse(task_id=task.task_id, status="started")
 
 

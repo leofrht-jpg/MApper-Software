@@ -12,8 +12,9 @@ from pathlib import Path
 
 from starlette.background import BackgroundTask
 
+from mapper.api.project_guard import verify_project_state
 from mapper.core import project_storage
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from mapper.core.bw2_wrapper import (
@@ -287,3 +288,70 @@ async def post_import_project(file: UploadFile = File(...)) -> ProjectResponse:
 @router.get("/databases", response_model=list[DatabaseResponse])
 async def get_databases() -> list[DatabaseResponse]:
     return [DatabaseResponse(**db) for db in list_databases()]
+
+
+# ── Deleting a database ─────────────────────────────────────────────────────
+
+
+def _authored_names(project: str) -> set[str]:
+    from mapper.core import authored_storage
+
+    try:
+        return {d.name for d in authored_storage.load_definitions(project).databases}
+    except Exception:  # an unreadable definition file is reported where it is edited
+        return set()
+
+
+@router.get("/databases/{name}/references")
+async def get_database_references(name: str) -> dict:
+    """What deleting or replacing ``name`` would affect, read only: archetypes
+    with BOM rows linked to it (rows per archetype), databases derived from it,
+    and whether it can be deleted now (biosphere3 only when it is alone)."""
+    import bw2data
+
+    from mapper.api.ecoinvent import database_references
+    from mapper.core import database_admin
+
+    if name not in bw2data.databases:
+        raise HTTPException(status_code=404, detail=f"There is no database named '{name}' in this project.")
+    refs = database_references(name)
+    try:
+        database_admin.check_deletable(name)
+        refs["deletable"], refs["refusal"] = True, None
+    except database_admin.DatabaseDeleteRefused as exc:
+        refs["deletable"], refs["refusal"] = False, str(exc)
+    refs["authored"] = name in _authored_names(str(bw2data.projects.current))
+    return refs
+
+
+@router.delete("/databases/{name}", dependencies=[Depends(verify_project_state)])
+async def delete_database_endpoint(name: str) -> dict:
+    """Delete any database of the current project, the base ecoinvent one
+    included. biosphere3 only when no other database remains; an authored
+    database through its own Delete (it also owns a definition file)."""
+    import bw2data
+
+    from mapper.core import database_admin, plca_storage
+
+    project = str(bw2data.projects.current)
+    if name not in bw2data.databases:
+        raise HTTPException(status_code=404, detail=f"There is no database named '{name}' in this project.")
+    if name in _authored_names(project):
+        raise HTTPException(status_code=409, detail={
+            "error": "database_delete_refused",
+            "message": f"'{name}' is an authored database: delete it with the Delete database button in its own bar, "
+                       "which also removes its definition.",
+            "database": name,
+        })
+    try:
+        database_admin.delete_database(name)
+    except database_admin.DatabaseDeleteRefused as exc:
+        raise HTTPException(status_code=409, detail={
+            "error": "database_delete_refused", "message": str(exc), "database": name,
+            "others": database_admin.other_databases(name),
+        })
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    if plca_storage.is_prospective(project, name):
+        plca_storage.unregister(project, name)
+    return {"deleted": name}

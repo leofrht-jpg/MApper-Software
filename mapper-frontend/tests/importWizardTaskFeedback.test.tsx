@@ -44,9 +44,11 @@ vi.mock('../src/api/client', async () => {
   }
 })
 
-vi.mock('../src/stores/projectStore', () => ({
-  useProjectStore: () => ({ fetchDatabases: vi.fn() }),
-}))
+vi.mock('../src/stores/projectStore', () => {
+  // the wizard's Replace confirmation uses the in-app dialogs, which subscribe to the store
+  const state = { fetchDatabases: vi.fn(), currentProject: 'p' }
+  return { useProjectStore: Object.assign(() => state, { getState: () => state, subscribe: () => () => {} }) }
+})
 
 const sock = (i = mocks.sockets.length - 1) => mocks.sockets[i] as Cb & { readyState: number }
 const LOST = 'Connection lost. The import may still be running; check Database Explorer.'

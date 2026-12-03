@@ -54,6 +54,7 @@ const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'authored-excel' | 
   'bom-import-refusal': 'pages/LCAManager.tsx',
   'method-library': 'components/impact/MethodLibrary.tsx',
   'import-wizard': 'components/ImportWizard.tsx',
+  'database-explorer': 'components/databases/DatabaseImpact.tsx',
 }
 
 describe('every entry is used, or is help-only', () => {
@@ -88,7 +89,8 @@ describe('every entry is used, or is help-only', () => {
 
   it('a help-only code is not already rendered through <Diagnostic> anywhere (then it is not help-only)', () => {
     const files = ['pages/LCAManager.tsx', 'components/impact/MethodLibrary.tsx', 'components/ImportWizard.tsx',
-      'components/authored/AuthoredExcel.tsx', 'components/bom/ValidationReportPanel.tsx']
+      'components/authored/AuthoredExcel.tsx', 'components/bom/ValidationReportPanel.tsx',
+      'components/databases/DatabaseImpact.tsx']
     for (const [code, e] of entries) {
       if (e.surface !== 'help-only') continue
       for (const f of files) expect(src(f), `${code} is used in ${f}: change its surface`).not.toContain(`code="${code}"`)

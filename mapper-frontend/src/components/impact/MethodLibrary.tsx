@@ -229,14 +229,24 @@ export function MethodLibrary({ onClose }: MethodLibraryProps) {
   }
 
   const handleUninstall = async (method: LCIAMethodInfo) => {
+    // A copied project keeps the methods but has no install record: list what the
+    // tag finds, and remove exactly those only after the user has seen them.
+    const byTag = !!method.found_by_tag
     if (!await confirmDialog({
       title: `Uninstall ${method.name}?`,
-      body: 'This removes its methods from the current Brightway2 project.',
+      body: byTag ? (
+        <div data-testid="uninstall-by-tag-list">
+          <div>This project has no install record for it, so these methods were found by their tag. They are removed from the current Brightway2 project:</div>
+          <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 180, overflowY: 'auto', fontSize: 'var(--text-xs)' }}>
+            {(method.tagged_methods ?? []).map((t) => <li key={t.join('|')}>{t.join(' / ')}</li>)}
+          </ul>
+        </div>
+      ) : 'This removes its methods from the current Brightway2 project.',
       confirmLabel: 'Uninstall',
       destructive: true,
     })) return
     try {
-      await uninstallLcaMethod(method.id)
+      await (byTag ? uninstallLcaMethod(method.id, { byTag: true }) : uninstallLcaMethod(method.id))
       // The install report and its warnings describe an install that no longer exists.
       try { socketsRef.current[method.id]?.close() } catch { /* ignore */ }
       delete socketsRef.current[method.id]

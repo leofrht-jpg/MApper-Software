@@ -579,9 +579,45 @@ def _hash(s: str) -> str:
 # ── Uninstall ────────────────────────────────────────────────────────────────
 
 
-def uninstall(method_id: str) -> int:
-    """Remove all bw2 method tuples claimed by *method_id*. Returns the count."""
+#: The family suffix an ecoinvent LCIA file install carries (``lcia_ecoinvent_file.tag``).
+ECOINVENT_TAG = re.compile(r" \[ecoinvent (\d+(?:\.\d+)+) LCIA\]$")
+
+
+def _ecoinvent_method_id(version: str) -> str:
+    return f"ecoinvent_lcia_{version.replace('.', '_')}"
+
+
+def tagged_ecoinvent_tuples(version: str | None = None) -> dict[str, list[tuple]]:
+    """``{version: [method tuples]}`` registered in the current project under an
+    ``[ecoinvent <version> LCIA]`` family, whatever the manifest says."""
+    out: dict[str, list[tuple]] = {}
+    for t in bw2data.methods:
+        m = ECOINVENT_TAG.search(t[0]) if t else None
+        if m and (version is None or m.group(1) == version):
+            out.setdefault(m.group(1), []).append(tuple(t))
+    return {v: sorted(ts) for v, ts in out.items()}
+
+
+def tuples_found_by_tag(method_id: str) -> list[tuple]:
+    """The tagged methods an ecoinvent-file entry can offer to remove when the
+    manifest has no entry for this project (a project made with
+    ``projects.copy_project`` keeps the methods but not the manifest key)."""
+    for version, ts in tagged_ecoinvent_tuples().items():
+        if _ecoinvent_method_id(version) == method_id:
+            return ts
+    return []
+
+
+def uninstall(method_id: str, by_tag: bool = False) -> int:
+    """Remove all bw2 method tuples claimed by *method_id*. Returns the count.
+
+    ``by_tag``: for an ecoinvent LCIA file whose manifest has no entry for this
+    project, remove the methods found by their ``[ecoinvent <version> LCIA]``
+    tag instead (the UI lists them and asks first). Ignored when the manifest
+    has an entry, so it can never remove more than the install recorded."""
     tuples = _method_tuples_for(method_id)
+    if by_tag and not tuples:
+        tuples = tuples_found_by_tag(method_id)
     removed = 0
     for t in tuples:
         if t in bw2data.methods:
@@ -640,6 +676,10 @@ def _bundled_families() -> list[dict]:
     # Also exclude custom uploads and ecoinvent LCIA files: they have their own entries.
     for m in _manifests(("excel", "ecoinvent_lcia")):
         claimed.update(tuple(t) for t in _manifest_tuples(m))
+    # An ecoinvent LCIA file install has its own entry even when this project's
+    # manifest key is missing (a copied project): see _ecoinvent_file_entries.
+    for ts in tagged_ecoinvent_tuples().values():
+        claimed.update(ts)
 
     families: dict[str, list[tuple]] = {}
     for t in bw2data.methods:
@@ -685,14 +725,21 @@ ECOINVENT_FILE_FACTOR_SOURCE = (
 
 
 def _ecoinvent_file_entries() -> list[dict]:
-    """One entry per ecoinvent LCIA file installed in the CURRENT project."""
+    """One entry per ecoinvent LCIA file installed in the CURRENT project.
+
+    A release whose tagged methods are present but which the manifest does not
+    record for this project (a project made with ``projects.copy_project``) gets
+    an entry too, with ``found_by_tag`` and the methods listed, so Uninstall can
+    offer to remove exactly those."""
     out: list[dict] = []
     here = str(bw2data.projects.current)
+    recorded: set[str] = set()
     for m in _manifests(("ecoinvent_lcia",)):
         info = (m.get("projects") or {}).get(here)
         live = _method_tuples_for(m["method_id"])
         if not info or not live:
             continue
+        recorded.add(m["method_id"])
         out.append({
             "id": m["method_id"],
             "name": f"ecoinvent {m.get('ecoinvent_version', '')} LCIA implementation".strip(),
@@ -701,6 +748,23 @@ def _ecoinvent_file_entries() -> list[dict]:
             "installed": True,
             "category_count": len(live),
             "removable": True,
+            "installer": "ecoinvent_lcia",
+            "factor_source": ECOINVENT_FILE_FACTOR_SOURCE,
+        })
+    for version, ts in sorted(tagged_ecoinvent_tuples().items()):
+        mid = _ecoinvent_method_id(version)
+        if mid in recorded:
+            continue
+        out.append({
+            "id": mid,
+            "name": f"ecoinvent {version} LCIA implementation",
+            "description": "Found by its tag: this project has no install record for it (it was probably copied).",
+            "source": "ecoinvent_file",
+            "installed": True,
+            "category_count": len(ts),
+            "removable": True,
+            "found_by_tag": True,
+            "tagged_methods": [list(t) for t in ts],
             "installer": "ecoinvent_lcia",
             "factor_source": ECOINVENT_FILE_FACTOR_SOURCE,
         })

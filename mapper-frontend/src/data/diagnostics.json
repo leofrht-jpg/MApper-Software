@@ -738,5 +738,35 @@
     "anchor": "diag-lcia-file-refused",
     "origin": "frontend",
     "surface": "method-library"
+  },
+  "database_exists": {
+    "title": "Database already exists",
+    "summary": "Database {name} already exists",
+    "cause": "The project already holds a database under this name. An import never overwrites one silently.",
+    "fix": "Choose Replace existing database to delete it and import again, or import under another name.",
+    "severity": "error",
+    "anchor": "diag-database-exists",
+    "origin": "backend",
+    "surface": "import-wizard"
+  },
+  "import_failed_after_delete": {
+    "title": "Old database deleted, import failed",
+    "summary": "{name} was deleted and the import failed",
+    "cause": "Replace deletes the old database first, then imports. The import stopped after the delete.",
+    "fix": "Restore the backup named in Details, or import again once the cause in Details is fixed.",
+    "severity": "error",
+    "anchor": "diag-import-failed-after-delete",
+    "origin": "backend",
+    "surface": "import-wizard"
+  },
+  "database_delete_refused": {
+    "title": "Database not deleted",
+    "summary": "{name} was not deleted",
+    "cause": "biosphere3 cannot go while other databases link to it, and an authored database has its own Delete.",
+    "fix": "Delete the other databases first, or use the authored database's own Delete database button.",
+    "severity": "error",
+    "anchor": "diag-database-delete-refused",
+    "origin": "backend",
+    "surface": "database-explorer"
   }
 }

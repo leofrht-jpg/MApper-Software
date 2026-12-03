@@ -45,9 +45,11 @@ vi.mock('../src/api/client', async () => {
   }
 })
 
-vi.mock('../src/stores/projectStore', () => ({
-  useProjectStore: () => ({ fetchDatabases: vi.fn() }),
-}))
+vi.mock('../src/stores/projectStore', () => {
+  // the wizard's Replace confirmation uses the in-app dialogs, which subscribe to the store
+  const state = { fetchDatabases: vi.fn(), currentProject: 'p' }
+  return { useProjectStore: Object.assign(() => state, { getState: () => state, subscribe: () => () => {} }) }
+})
 
 async function runLocalImport() {
   render(<ImportWizard onClose={() => {}} />)

@@ -8,10 +8,11 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle, CheckCircle2, ChevronLeft, FolderOpen, KeyRound, X } from 'lucide-react'
+import { CheckCircle, CheckCircle2, ChevronLeft, Download, FolderOpen, KeyRound, X } from 'lucide-react'
 import { Button } from './ui/Button'
 import { Diagnostic } from './ui/Diagnostic'
 import {
+  CodedHttpError,
   browseEcoinventFolder,
   connectToTask,
   getEcoinventImportSummary,
@@ -19,9 +20,14 @@ import {
   startEcoinventImport,
   startEcoinventLocalImport,
   validateEcoinventCredentials,
+  type DatabaseReferences,
   type EcoinventImportSummary,
+  type ImportReplaceOptions,
   type TaskProgressMessage,
 } from '../api/client'
+import { confirmReplace } from './databases/confirmReplace'
+import { downloadBlob } from '../utils/download'
+import { renamedFlowsCsv } from '../utils/renamedFlowsCsv'
 import { useProjectStore } from '../stores/projectStore'
 import { IDENTIFIER_INPUT_PROPS } from './ui/identifierInput'
 
@@ -34,6 +40,9 @@ const SYSTEM_MODELS = [
 ]
 
 const STEPS = ['connecting', 'downloading', 'biosphere', 'importing', 'strategies', 'matching', 'writing', 'done']
+/** A replace backs the project up, then deletes the old database before reading the release. */
+const REPLACE_STEPS = ['connecting', 'downloading', 'backup', 'biosphere', 'deleting', 'importing', 'strategies', 'matching', 'writing', 'done']
+
 
 /** How often a lost progress socket is replaced by a look at the task's state. */
 const POLL_MS = 3000
@@ -41,16 +50,16 @@ const POLL_MS = 3000
 const CONNECTION_LOST =
   'Connection lost. The import may still be running; check Database Explorer.'
 
-function ProgressStepper({ currentStep, progress, message }: { currentStep: string; progress: number; message: string }) {
+function ProgressStepper({ currentStep, progress, message, steps = STEPS }: { currentStep: string; progress: number; message: string; steps?: string[] }) {
   return (
     <div>
       <div style={{ height: 8, backgroundColor: 'var(--bg-hover)', borderRadius: 'var(--radius-full)', overflow: 'hidden', marginBottom: 'var(--space-5)' }}>
         <div style={{ height: '100%', backgroundColor: 'var(--accent)', borderRadius: 'var(--radius-full)', width: `${progress * 100}%`, transition: 'width var(--duration-normal) var(--ease-out)' }} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {STEPS.filter(s => s !== 'done').map((step) => {
-          const idx = STEPS.indexOf(step)
-          const curIdx = STEPS.indexOf(currentStep)
+        {steps.filter(s => s !== 'done').map((step) => {
+          const idx = steps.indexOf(step)
+          const curIdx = steps.indexOf(currentStep)
           const isDone = idx < curIdx || currentStep === 'done'
           const isActive = idx === curIdx && currentStep !== 'done'
           return (
@@ -116,7 +125,12 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
   const [_importDone, setImportDone] = useState(false)
   const [importError, setImportError] = useState('')
   // Which kind of failure it is, known where it is raised (never read back from the message text).
-  const [importErrorCode, setImportErrorCode] = useState<'import_failed' | 'import_cancelled' | 'import_task_lost'>('import_failed')
+  const [importErrorCode, setImportErrorCode] = useState<
+    'import_failed' | 'import_cancelled' | 'import_task_lost' | 'import_failed_after_delete'
+  >('import_failed')
+  // The target name already holds a database: what refers to it, shown before any Replace.
+  const [exists, setExists] = useState<DatabaseReferences | null>(null)
+  const [replacing, setReplacing] = useState(false)
   // Biosphere counts of the finished import; null while unknown or if the fetch failed.
   const [summary, setSummary] = useState<EcoinventImportSummary | null>(null)
   // The progress socket dropped before the task ended; the state is being polled instead.
@@ -190,17 +204,19 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
   const goToLocalStep2 = () => setStep(2)
 
   // ── Shared import kick-off ──
-  const handleImport = async () => {
+  const handleImport = async (opts?: ImportReplaceOptions) => {
     setStep(3)
     setImportError('')
+    setExists(null)
+    setReplacing(!!opts?.replaceExisting)
     setSummary(null)
     setConnectionLost(false)
     stopPolling()
     setTaskProgress({ step: '', progress: 0, message: '' })
     try {
       const started = method === 'local'
-        ? await startEcoinventLocalImport(dbName.trim(), folderInfo?.path ?? folderPath.trim())
-        : await startEcoinventImport(username, password, selectedVersion, selectedModel)
+        ? await startEcoinventLocalImport(dbName.trim(), folderInfo?.path ?? folderPath.trim(), opts)
+        : await startEcoinventImport(username, password, selectedVersion, selectedModel, opts)
       const taskId = started.task_id
       finalRef.current = false
       setConnectionLost(false)
@@ -224,6 +240,17 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
           stopPolling()
           setImportErrorCode('import_failed')
           setImportError(msg.error || msg.message || 'Import failed')
+          // A replace that failed AFTER deleting the old database says so in its result,
+          // keyed on a code (never on the message text).
+          void (async () => {
+            try {
+              const s = await getEcoinventImportSummary(taskId)
+              if (s.error === 'import_failed_after_delete') {
+                setImportErrorCode('import_failed_after_delete')
+                setImportError(s.message)
+              }
+            } catch { /* the plain failure stays on screen */ }
+          })()
         } else if (msg.step === 'cancelled') {
           finalRef.current = true
           stopPolling()
@@ -279,10 +306,23 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
 
       openSocket()
     } catch (e: unknown) {
+      if (e instanceof CodedHttpError && e.code === 'database_exists') {
+        setExists(e.data as unknown as DatabaseReferences)
+        return
+      }
       setImportErrorCode('import_failed')
-      setImportError(e instanceof Error ? e.message : 'Import failed')
+      setImportError(e instanceof Error && e.message ? e.message : 'Import failed')
     }
   }
+
+  const handleReplace = async () => {
+    if (!exists) return
+    const choice = await confirmReplace(exists)
+    if (!choice) return
+    await handleImport({ replaceExisting: true, backupDir: choice.backup ? choice.backupDir.trim() || null : null })
+  }
+
+  const targetName = method === 'local' ? dbName.trim() : `ecoinvent-${selectedVersion}-${selectedModel}`
 
   const backToMethods = () => {
     setMethod(null)
@@ -560,7 +600,7 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
-                <Button variant="primary" onClick={handleImport} disabled={!canStartImport}>
+                <Button variant="primary" onClick={() => void handleImport()} disabled={!canStartImport}>
                   Import {folderInfo ? `${folderInfo.spold_count.toLocaleString()} datasets` : 'datasets'}
                 </Button>
               </div>
@@ -595,7 +635,7 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
-                <Button variant="primary" onClick={handleImport} disabled={!canStartImport}>
+                <Button variant="primary" onClick={() => void handleImport()} disabled={!canStartImport}>
                   Import ecoinvent {selectedVersion}
                 </Button>
               </div>
@@ -605,13 +645,29 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
           {/* Step 3: Progress */}
           {step === 3 && (
             <div>
-              {importError ? (
+              {exists ? (
+                <div data-testid="import-database-exists" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <Diagnostic
+                    code="database_exists"
+                    severity="error"
+                    params={{ name: exists.database || targetName }}
+                    message={`A database named "${exists.database || targetName}" already exists in this project, so nothing was imported.`}
+                  />
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                    <Button variant="ghost" onClick={() => { setExists(null); setStep(2) }}>Back</Button>
+                    <Button variant="danger" data-testid="import-replace" onClick={() => void handleReplace()}>
+                      Replace existing database
+                    </Button>
+                  </div>
+                </div>
+              ) : importError ? (
                 <div>
                   <div style={{ marginBottom: 'var(--space-4)' }}>
                     <Diagnostic
                       code={importErrorCode}
                       severity={importErrorCode === 'import_cancelled' ? 'warning' : 'error'}
                       message={importErrorCode === 'import_failed' ? `Import failed: ${importError}` : importError}
+                      params={{ name: targetName }}
                       data-testid="import-error"
                     />
                   </div>
@@ -625,7 +681,8 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
                       {CONNECTION_LOST}
                     </p>
                   )}
-                  <ProgressStepper currentStep={taskProgress.step} progress={taskProgress.progress} message={taskProgress.message} />
+                  <ProgressStepper currentStep={taskProgress.step} progress={taskProgress.progress} message={taskProgress.message}
+                    steps={replacing ? REPLACE_STEPS : STEPS} />
                 </>
               )}
             </div>
@@ -651,6 +708,16 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
                 >
                   {summary.warning}
                 </p>
+              )}
+              {!!summary?.flows_renamed && (
+                <div data-testid="import-renamed-flows"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, textAlign: 'left', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
+                  <span>{summary.flows_renamed.toLocaleString()} flows matched by UUID despite a different name or unit</span>
+                  <Button variant="secondary" size="sm" data-testid="import-renamed-flows-download"
+                    onClick={() => downloadBlob(new Blob([renamedFlowsCsv(summary.renamed_flows ?? [])], { type: 'text/csv' }), 'renamed_biosphere_flows.csv')}>
+                    <Download size={14} /> Download list
+                  </Button>
+                </div>
               )}
               {summary && (
                 <p

@@ -411,8 +411,8 @@ async def post_ecoinvent_file_install(
 
 
 @router.delete("/{method_id}")
-async def delete_method(method_id: str) -> dict:
-    removed = uninstall(method_id)
+async def delete_method(method_id: str, by_tag: bool = False) -> dict:
+    removed = uninstall(method_id, by_tag=by_tag)
     return {"method_id": method_id, "tuples_removed": removed}
 
 

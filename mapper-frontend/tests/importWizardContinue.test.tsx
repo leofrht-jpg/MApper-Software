@@ -25,7 +25,11 @@ vi.mock('../src/api/client', async () => {
   const actual = await vi.importActual<typeof import('../src/api/client')>('../src/api/client')
   return { ...actual, browseEcoinventFolder: mocks.browse }
 })
-vi.mock('../src/stores/projectStore', () => ({ useProjectStore: () => ({ fetchDatabases: vi.fn() }) }))
+vi.mock('../src/stores/projectStore', () => {
+  // the wizard's Replace confirmation uses the in-app dialogs, which subscribe to the store
+  const state = { fetchDatabases: vi.fn(), currentProject: 'p' }
+  return { useProjectStore: Object.assign(() => state, { getState: () => state, subscribe: () => () => {} }) }
+})
 
 const NOT_FOUND = "No .spold files found. Point to the 'datasets' folder inside the extracted ecospold archive."
 

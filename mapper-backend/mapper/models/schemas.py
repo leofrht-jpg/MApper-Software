@@ -173,6 +173,12 @@ class ImportEcoinventRequest(BaseModel):
     password: str
     version: str
     system_model: str
+    #: The user explicitly chose "Replace existing database" for a name that is
+    #: already in the project. Without it an existing name is refused (409).
+    replace_existing: bool = False
+    #: Folder for a project backup written before the old database is deleted
+    #: (only with ``replace_existing``). None: no backup.
+    backup_dir: str | None = None
 
 
 class BrowseFolderRequest(BaseModel):
@@ -189,6 +195,12 @@ class BrowseFolderResponse(BaseModel):
 class ImportLocalEcoinventRequest(BaseModel):
     db_name: str
     dirpath: str
+    #: The user explicitly chose "Replace existing database" for a name that is
+    #: already in the project. Without it an existing name is refused (409).
+    replace_existing: bool = False
+    #: Folder for a project backup written before the old database is deleted
+    #: (only with ``replace_existing``). None: no backup.
+    backup_dir: str | None = None
 
 
 class TaskStartedResponse(BaseModel):

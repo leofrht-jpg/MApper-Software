@@ -18,6 +18,7 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { DemoLoadButton } from '../components/DemoLoadButton'
 import { ImportWizard } from '../components/ImportWizard'
+import { DeleteDatabaseControl } from '../components/databases/DatabaseImpact'
 import { BiosphereFlowPicker } from '../components/authored/BiosphereFlowPicker'
 import { AuthoredActivityEditor } from '../components/authored/AuthoredActivityEditor'
 import { downloadBlob } from '../utils/download'
@@ -944,6 +945,18 @@ export function DatabaseExplorer() {
           selected={selectedDatabase}
           onSelect={setDatabase}
           authored={authoredNames}
+        />
+      )}
+      {selectedDatabase && !authoredView && databases.some((d) => d.name === selectedDatabase) && (
+        <DeleteDatabaseControl
+          key={selectedDatabase}
+          database={selectedDatabase}
+          onDeleted={async () => {
+            await fetchDatabases()
+            const next = useProjectStore.getState().databases.find((d) => d.name !== selectedDatabase)
+            if (next) setDatabase(next.name)
+            else useActivityStore.getState().reset()
+          }}
         />
       )}
       {authoredView && (

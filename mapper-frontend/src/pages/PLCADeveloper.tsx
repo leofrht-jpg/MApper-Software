@@ -234,6 +234,10 @@ export function PLCADeveloper() {
           </LabeledField>
         </div>
 
+        <div data-testid="plca-download-note" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 'calc(-1 * var(--space-2))' }}>
+          Scenario files are downloaded on first use: this needs internet and the premise key.
+        </div>
+
         {baseVersion && baseVersion.base_db === baseDb && (
           baseVersion.supported ? (
             <div data-testid="plca-base-version" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 'calc(-1 * var(--space-2))' }}>

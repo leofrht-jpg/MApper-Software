@@ -59,6 +59,20 @@ describe('base database version', () => {
     expect(screen.getByTestId('plca-base-version'))
       .toHaveTextContent('ecoinvent 3.12 (from its name), premise 2.5.2')
     expect(screen.queryByTestId('plca-base-refused')).toBeNull()
+    expect(screen.getByTestId('plca-download-note')).toHaveTextContent(
+      'Scenario files are downloaded on first use: this needs internet and the premise key.',
+    )
+  })
+
+  it('offers exactly the pathways the backend lists for the IAM', async () => {
+    seed('ecoinvent-3.12-cutoff')
+    vi.spyOn(client, 'getPLCABaseVersion').mockResolvedValue({
+      base_db: 'ecoinvent-3.12-cutoff', version: '3.12', source: 'name',
+      supported: true, premise_version: '2.5.2', message: null,
+    })
+    await renderPage()
+    const sspSelect = screen.getByDisplayValue(/SSP1-NPi/) as HTMLSelectElement
+    expect(Array.from(sspSelect.options).map((o) => o.value)).toEqual(['SSP1-NPi'])
   })
 
   it('refuses an unsupported base before starting, with the backend sentence', async () => {

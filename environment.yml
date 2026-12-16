@@ -41,10 +41,10 @@ dependencies:
   - scipy=1.13.1
   - pandas=2.3.3
   - openpyxl=3.1.5
-  # pyarrow / lxml / country_converter are deliberately NOT pinned: nothing in
-  # mapper imports them directly (they arrive via the Brightway stack), and
-  # pinning them to the versions that happen to be in the dev env makes the
-  # solve fail — conda-forge no longer builds pyarrow 22 for python 3.11.
+  # lxml / country_converter are deliberately NOT pinned: nothing in mapper
+  # imports them directly (they arrive via the Brightway stack). pyarrow is
+  # pinned in the pip section below (premise 2.5 imports it), not here:
+  # conda-forge no longer builds pyarrow 22 for python 3.11.
 
   # ── Sparse solver: NOT listed here, deliberately ────────────────────────────
   #
@@ -122,6 +122,12 @@ dependencies:
       # Brightway layer imports as None. The 0.5.1 Windows build got 0.5.3,
       # and every pLCA run there failed with "'NoneType' object is not callable".
       - wurst==0.4
+      # premise 2.5 imports pyarrow and asks for any version, so an unpinned
+      # solve takes the newest. pyarrow 26 refuses numpy 1.x at import
+      # ("pyarrow requires NumPy 2.0 or newer"), which made premise unloadable
+      # on CI (PR #281). 22.0.0 is the dev env's version; PyPI has cp311
+      # wheels for macOS arm64 and Windows, and it imports with numpy 1.26.4.
+      - pyarrow==22.0.0
       - xarray==2024.2.0
 
       # ── Test tooling ────────────────────────────────────────────────────────

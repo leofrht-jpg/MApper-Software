@@ -320,3 +320,58 @@ def test_premise_constants_are_read_without_importing_premise():
     data = pe._premise_constants()
     assert isinstance(data, dict) and "SUPPORTED_EI_VERSIONS" in data
     assert yaml  # constants.yaml is parsed with PyYAML, which the spec bundles
+
+
+# ── databases generated with retired scenarios keep working ──────────────────
+
+_OLD = [
+    {"name": "ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030",
+     "base_db": "ecoinvent-3.10-cutoff", "iam": "remind", "ssp": "SSP2-PkBudg1150",
+     "mode": "separate", "year": 2030, "years": [2030], "created_at": "2026-04-24T09:40:07Z"},
+    {"name": "ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2040",
+     "base_db": "ecoinvent-3.10-cutoff", "iam": "remind", "ssp": "SSP2-PkBudg1150",
+     "year": 2040, "created_at": "2026-04-24T09:40:07Z"},  # pre-superstructure entry
+    {"name": "ecoinvent-3.10-cutoff_premise_remind_ssp1-base_2030",
+     "base_db": "ecoinvent-3.10-cutoff", "iam": "remind", "ssp": "SSP1-Base",
+     "mode": "separate", "year": 2030, "years": [2030], "created_at": "t"},
+]
+
+
+def test_retired_scenarios_are_not_offered_for_generation():
+    offered = {(iam, s) for iam, ss in pe.SSPS_BY_IAM.items() for s in ss}
+    for retired in ("SSP1-Base", "SSP2-Base", "SSP5-Base", "SSP2-PkBudg1150", "SSP1-PkBudg500"):
+        assert ("remind", retired) not in offered
+
+
+def test_databases_from_retired_scenarios_still_list_and_resolve(monkeypatch, plca_client):
+    """The catalogue only feeds the generation dropdown: the registry, the
+    Prospective databases list and prospective calculations never check it."""
+    import bw2data
+
+    from mapper.core import plca_storage
+
+    client, _ = plca_client
+    monkeypatch.setattr(plca_storage, "load_registry", lambda project: [dict(e) for e in _OLD])
+    monkeypatch.setattr(bw2data, "databases", {e["name"]: {} for e in _OLD})
+
+    listed = client.get("/api/plca/databases").json()
+    assert [d["name"] for d in listed] == [
+        "ecoinvent-3.10-cutoff_premise_remind_ssp1-base_2030",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2040",
+    ]
+    assert {d["ssp"] for d in listed} == {"SSP1-Base", "SSP2-PkBudg1150"}
+
+    resolved = plca_storage.resolve_prospective_dbs(
+        "synthetic", "ecoinvent-3.10-cutoff", "remind", "SSP2-PkBudg1150")
+    assert resolved == [
+        ("ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030", 2030),
+        ("ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2040", 2040),
+    ]
+
+
+def test_every_offered_year_is_inside_every_scenario_file():
+    """Measured 2026-12-16 by decrypting all 32 files of record 22227290: REMIND,
+    REMIND-EU, IMAGE and TIAM-UCL cover 2005 to 2100, MESSAGE 2020 to 2100. The
+    page offers 2025 to 2100, inside every one of them."""
+    assert min(pe.AVAILABLE_YEARS) >= 2020 and max(pe.AVAILABLE_YEARS) <= 2100

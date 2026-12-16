@@ -44,7 +44,7 @@ Institut (PSI). Licensed under the BSD 3-Clause License.
 | bw2io | 0.8.12 | BSD 3-Clause |
 | bw2calc | 1.8.2 | BSD 3-Clause |
 | bw2analyzer | 0.10 | BSD 3-Clause |
-| premise | 2.1.3 | BSD 3-Clause |
+| premise | 2.5.2 | BSD 3-Clause |
 | python-multipart | 0.0.22 | Apache-2.0 |
 | websockets | 16.0 | BSD 3-Clause |
 

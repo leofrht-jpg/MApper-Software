@@ -68,8 +68,6 @@ KNOWN_UNCOVERED: dict[str, str] = {
         "needs a user-supplied .xlsx",
     "lca.py:calculate_lca":
         "legacy single-year LCA; needs a bw2 technosphere",
-    "plca.py:post_generate":
-        "runs premise against an IAM scenario; minutes of compute and a key",
 }
 
 

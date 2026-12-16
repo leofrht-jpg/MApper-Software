@@ -193,6 +193,23 @@ jobs:
           pip install --quiet pefile
           python scripts/verify_frozen_umfpack.py mapper-backend/dist/mapper-backend
 
+      # (b2) The frozen sidecar can import premise and the wurst Brightway
+      # extractor premise reads databases with. In 0.5.1 that import failed only
+      # in the frozen Windows app: wurst turned it into None and pLCA reported
+      # "'NoneType' object is not callable". Prints each module; on failure the
+      # real ImportError and its traceback, and the build stops here.
+      - name: Self-check the frozen sidecar imports premise and wurst
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "mapper-selfcheck"
+          Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$tmp\logs", "$tmp\bw" | Out-Null
+          $env:MAPPER_LOG_DIR = "$tmp\logs"
+          $env:BRIGHTWAY2_DIR = "$tmp\bw"
+          $exe = (Resolve-Path "mapper-backend/dist/mapper-backend/mapper-backend.exe").Path
+          & $exe --self-check-premise
+          if ($LASTEXITCODE -ne 0) { throw "frozen sidecar cannot import premise (exit $LASTEXITCODE)" }
+
       # (c) Start the frozen sidecar the way the app does, on a spare port with
       # throwaway Brightway and log directories, and read its own startup line.
       # No project, no database, nothing of a user's is involved (a fresh runner).

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -31,11 +32,17 @@ from mapper.core.premise_engine import (
     SSPS_BY_IAM,
     PremiseKeyMissingError,
     ProspectiveDBGenerator,
+    check_ecoinvent_version,
+    detect_ecoinvent_version,
     premise_key_available,
+    premise_version,
     prospective_db_name,
     superstructure_db_name,
+    supported_ecoinvent_versions,
 )
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/plca", tags=["plca"])
 
@@ -49,6 +56,8 @@ class PLCAScenarios(BaseModel):
     ssps_by_iam: dict[str, list[str]]
     years: list[int]
     key_configured: bool
+    premise_version: str = "unknown"
+    ecoinvent_versions: list[str] = []
 
 
 class ProspectiveDB(BaseModel):
@@ -83,7 +92,9 @@ class GenerateRequest(BaseModel):
     iam: str
     ssp: str
     years: list[int]
-    source_version: str = "3.10"
+    #: Optional. When omitted, the version is detected from the base database
+    #: (stored metadata, else its name). Never defaulted.
+    source_version: str | None = None
     system_model: str = "cutoff"
     mode: Literal["separate", "superstructure"] = "superstructure"
 
@@ -92,6 +103,17 @@ class GenerateResponse(BaseModel):
     task_id: str
     planned_names: list[str]
     mode: Literal["separate", "superstructure"]
+
+
+class BaseVersion(BaseModel):
+    base_db: str
+    version: str | None
+    #: "metadata" or "name"; None when the version could not be determined.
+    source: str | None
+    supported: bool
+    premise_version: str
+    #: Why generation would be refused; None when it is supported.
+    message: str | None = None
 
 
 class PremiseKeyRequest(BaseModel):
@@ -140,6 +162,50 @@ async def get_scenarios() -> PLCAScenarios:
         iams=AVAILABLE_IAMS, ssps=AVAILABLE_SSPS,
         ssps_by_iam=SSPS_BY_IAM, years=AVAILABLE_YEARS,
         key_configured=premise_key_available(),
+        premise_version=premise_version(),
+        ecoinvent_versions=_supported_versions_or_empty(),
+    )
+
+
+def _supported_versions_or_empty() -> list[str]:
+    try:
+        return supported_ecoinvent_versions()
+    except Exception:  # noqa: BLE001 (a broken premise install still lists scenarios)
+        logger.exception("Could not read premise's supported ecoinvent versions")
+        return []
+
+
+def _resolve_base_version(base_db: str, requested: str | None = None) -> tuple[str, str | None]:
+    """``(version, source)`` for ``base_db``, or ``ValueError`` naming the reason."""
+    metadata = bw2data.databases[base_db] if base_db in bw2data.databases else None
+    version, source = detect_ecoinvent_version(base_db, metadata)
+    if requested is not None:
+        if version is not None and requested != version:
+            raise ValueError(
+                f"The request says ecoinvent {requested}, but '{base_db}' is ecoinvent "
+                f"{version} (from its {source})."
+            )
+        version, source = requested, source or "request"
+    return check_ecoinvent_version(base_db, version), source
+
+
+@router.get("/base-version", response_model=BaseVersion)
+async def get_base_version(name: str) -> BaseVersion:
+    """Which ecoinvent version ``name`` is, and whether premise accepts it.
+
+    Lets the page refuse an unsupported base database before anything starts.
+    """
+    if name not in bw2data.databases:
+        raise HTTPException(status_code=404, detail=f"Database {name!r} not found in project")
+    version, source = detect_ecoinvent_version(name, bw2data.databases[name])
+    try:
+        check_ecoinvent_version(name, version)
+        message = None
+    except Exception as exc:  # noqa: BLE001 (ValueError, or premise not installed)
+        message = str(exc)
+    return BaseVersion(
+        base_db=name, version=version, source=source, supported=message is None,
+        premise_version=premise_version(), message=message,
     )
 
 
@@ -231,12 +297,13 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
         )
 
     try:
+        source_version, _ = _resolve_base_version(body.base_db, body.source_version)
         generator = ProspectiveDBGenerator(
             base_db=body.base_db,
             iam=body.iam,
             ssp=body.ssp,
             years=body.years,
-            source_version=body.source_version,
+            source_version=source_version,
             system_model=body.system_model,
             mode=body.mode,
         )
@@ -339,10 +406,18 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
                 _notify_all, task, {"type": "cancelled", "task_id": task_id}
             )
         except Exception as exc:
-            task.error = str(exc)
+            # The full traceback goes to mapper.log; the UI gets the type with
+            # the message, because a bare message ("'NoneType' object is not
+            # callable") names nothing a user or a bug report can act on.
+            logger.exception(
+                "pLCA generation failed (task %s, base %s, %s %s %s, %s mode)",
+                task_id, body.base_db, body.iam, body.ssp, sorted_years, body.mode,
+            )
+            message = f"{type(exc).__name__}: {exc}"
+            task.error = message
             task.done = True
             loop.call_soon_threadsafe(
-                _notify_all, task, {"type": "error", "error": str(exc)}
+                _notify_all, task, {"type": "error", "error": message}
             )
         finally:
             task_registry.unregister(task_id)

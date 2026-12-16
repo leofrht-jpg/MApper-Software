@@ -22,6 +22,12 @@ import pytest
 from mapper.core import premise_engine as pe
 
 
+@pytest.fixture(autouse=True)
+def _iam_dir_in_tmp(monkeypatch, tmp_path):
+    """generate() creates the IAM download folder; keep it out of user data."""
+    monkeypatch.setattr(pe, "IAM_FILES_DIR", tmp_path / "premise_iam")
+
+
 @pytest.fixture
 def fake_ndb(monkeypatch):
     """Replace premise's NewDatabase + key loader with simple mocks."""
@@ -36,7 +42,7 @@ def _gen(years, mode, sdf_dir=None):
     return pe.ProspectiveDBGenerator(
         base_db="ecoinvent-3.10-cutoff",
         iam="remind",
-        ssp="SSP2-Base",
+        ssp="SSP2-NPi",
         years=years,
         mode=mode,
         sdf_dir=sdf_dir,
@@ -73,14 +79,22 @@ def test_separate_mode_calls_write_db_to_brightway(fake_ndb):
     assert result.mode == "separate"
     assert result.sdf_path is None
     assert result.names == [
-        "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_2025",
-        "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_2030",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2025",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2030",
     ]
     ndb.write_db_to_brightway.assert_called_once_with(name=result.names)
     ndb.write_superstructure_db_to_brightway.assert_not_called()
+    factory, _ = fake_ndb
+    kwargs = factory.call_args.kwargs
+    # The version comes from the base database, never a silent "3.10".
+    assert kwargs["source_version"] == "3.10"
+    assert kwargs["generate_reports"] is False
+    assert kwargs["keep_imports_uncertainty"] is False
+    assert {s["filepath"] for s in kwargs["scenarios"]} == {str(pe.IAM_FILES_DIR)}
+    assert pe.IAM_FILES_DIR.is_dir()
     assert result.scenarios == [
-        {"iam": "remind", "ssp": "SSP2-Base", "year": 2025},
-        {"iam": "remind", "ssp": "SSP2-Base", "year": 2030},
+        {"iam": "remind", "ssp": "SSP2-NPi", "year": 2025},
+        {"iam": "remind", "ssp": "SSP2-NPi", "year": 2030},
     ]
 
 
@@ -94,7 +108,7 @@ def test_superstructure_mode_calls_write_superstructure(fake_ndb, tmp_path: Path
 
     assert result.mode == "superstructure"
     expected_name = (
-        "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_superstructure_2025-2035"
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_superstructure_2025-2035"
     )
     assert result.names == [expected_name]
     ndb.write_superstructure_db_to_brightway.assert_called_once()
@@ -113,21 +127,21 @@ def test_superstructure_mode_dedupes_years(fake_ndb, tmp_path: Path):
     gen = _gen([2030, 2025, 2025, 2040], mode="superstructure", sdf_dir=tmp_path)
     result = gen.generate()
     assert result.scenarios == [
-        {"iam": "remind", "ssp": "SSP2-Base", "year": 2025},
-        {"iam": "remind", "ssp": "SSP2-Base", "year": 2030},
-        {"iam": "remind", "ssp": "SSP2-Base", "year": 2040},
+        {"iam": "remind", "ssp": "SSP2-NPi", "year": 2025},
+        {"iam": "remind", "ssp": "SSP2-NPi", "year": 2030},
+        {"iam": "remind", "ssp": "SSP2-NPi", "year": 2040},
     ]
 
 
 def test_superstructure_db_name_span_format():
-    name = pe.superstructure_db_name("ecoinvent-3.10-cutoff", "remind", "SSP2-Base", [2030, 2025, 2050])
-    assert name == "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_superstructure_2025-2050"
+    name = pe.superstructure_db_name("ecoinvent-3.10-cutoff", "remind", "SSP2-NPi", [2030, 2025, 2050])
+    assert name == "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_superstructure_2025-2050"
 
 
 def test_superstructure_db_name_single_year_span():
     # Helper accepts single-year lists even though the generator does not;
     # naming should degrade to "<year>" without a range separator.
-    name = pe.superstructure_db_name("db", "remind", "SSP2-Base", [2030])
+    name = pe.superstructure_db_name("db", "remind", "SSP2-NPi", [2030])
     assert name.endswith("_superstructure_2030")
 
 
@@ -149,8 +163,8 @@ def test_superstructure_falls_back_to_separate_on_write_error(fake_ndb, tmp_path
     # Fallback: result should look like a separate-mode run.
     assert result.mode == "separate"
     assert result.names == [
-        "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_2025",
-        "ecoinvent-3.10-cutoff_premise_remind_ssp2-base_2030",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2025",
+        "ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2030",
     ]
     assert result.sdf_path is None
     assert result.fallback_warning is not None

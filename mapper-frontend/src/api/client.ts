@@ -3350,6 +3350,22 @@ export interface PLCAScenarios {
   ssps_by_iam: Record<string, string[]>
   years: number[]
   key_configured: boolean
+  /** Installed premise version, e.g. "2.5.2". */
+  premise_version?: string
+  /** ecoinvent versions that premise accepts, oldest first. */
+  ecoinvent_versions?: string[]
+}
+
+/** The base database's ecoinvent version and whether premise accepts it. */
+export interface PLCABaseVersion {
+  base_db: string
+  version: string | null
+  /** "metadata" or "name"; null when the version could not be determined. */
+  source: string | null
+  supported: boolean
+  premise_version: string
+  /** Why generation would be refused; null when supported. */
+  message: string | null
 }
 
 export type PLCAMode = 'separate' | 'superstructure'
@@ -3412,6 +3428,14 @@ export async function getPLCADatabases(): Promise<ProspectiveDB[]> {
   return res.json()
 }
 
+export async function getPLCABaseVersion(name: string): Promise<PLCABaseVersion> {
+  const res = await fetch(
+    `${API_BASE}/plca/base-version?name=${encodeURIComponent(name)}`, _withProjectHeader(),
+  )
+  if (!res.ok) throw new Error(`GET /plca/base-version failed: ${res.status}`)
+  return res.json()
+}
+
 export async function startPLCAGeneration(body: PLCAGenerateRequest): Promise<PLCAGenerateResponse> {
   const res = await fetch(`${API_BASE}/plca/generate`, _withProjectHeader({
     method: 'POST',
@@ -3419,8 +3443,13 @@ export async function startPLCAGeneration(body: PLCAGenerateRequest): Promise<PL
     body: JSON.stringify(body),
   }))
   if (!res.ok) {
-    const detail = await res.text()
-    throw new Error(`POST /plca/generate failed: ${res.status} ${detail}`)
+    const text = await res.text()
+    // A refusal (unsupported ecoinvent version, no key) carries a sentence
+    // meant for the user in `detail`; show that, not the raw JSON.
+    let detail: unknown = null
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail } catch { /* not JSON */ }
+    if (typeof detail === 'string' && detail) throw new Error(detail)
+    throw new Error(`POST /plca/generate failed: ${res.status} ${text}`)
   }
   return res.json()
 }

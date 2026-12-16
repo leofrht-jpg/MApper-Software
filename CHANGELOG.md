@@ -12,19 +12,21 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-16
+
 ### Added
 
-- **Prospective databases from ecoinvent 3.11 and 3.12.** MApper now uses premise 2.5.2 (was 2.1.3), which accepts ecoinvent 3.5 to 3.12. The pLCA Developer reads the ecoinvent version of the base database (from its name, `ecoinvent-<version>-<system model>`, or from premise metadata) and shows it under the base database. A version premise does not support, such as 3.13, is refused before anything starts, with a message naming the premise version and the range it supports. Before, every base database was handed to premise as ecoinvent 3.10.
+- **Prospective databases from ecoinvent 3.11 and 3.12** (#281). MApper now uses premise 2.5.2 (was 2.1.3), which accepts ecoinvent 3.5 to 3.12. The pLCA Developer reads the ecoinvent version of the base database (from its name, `ecoinvent-<version>-<system model>`, or from premise metadata) and shows it under the base database. A version premise does not support, such as 3.13, is refused before anything starts, with a message naming the premise version and the range it supports. Before, every base database was handed to premise as ecoinvent 3.10.
 
 ### Changed
 
-- **REMIND Base scenarios are no longer available.** premise 2.5.2 has no REMIND SSP1-Base, SSP2-Base or SSP5-Base, and no PkBudg500 or PkBudg1150. NPi (current national policies) is the nearest baseline. The pLCA Developer offers exactly the scenarios premise 2.5.2 can download: REMIND SSP1/SSP2 NPi, PkBudg650 and PkBudg1000, SSP2 NDC and SSP3 rollBack; REMIND-EU SSP2 NDC, NPi, PkBudg650 and PkBudg1000; IMAGE, MESSAGE and TIAM-UCL pathways; GCAM is no longer listed. Databases generated earlier with the old scenarios keep working: they keep their names in the Prospective databases list and in prospective calculations.
-- **Scenario files are downloaded on first use.** premise no longer ships them: the first run of a scenario downloads its file with the premise key, so it needs internet. The file is kept in MApper's own data folder for later runs.
+- **REMIND Base scenarios are no longer available** (#281). premise 2.5.2 has no REMIND SSP1-Base, SSP2-Base or SSP5-Base, and no PkBudg500 or PkBudg1150. NPi (current national policies) is the nearest baseline. The pLCA Developer offers exactly the scenarios premise 2.5.2 can download: REMIND SSP1/SSP2 NPi, PkBudg650 and PkBudg1000, SSP2 NDC and SSP3 rollBack; REMIND-EU SSP2 NDC, NPi, PkBudg650 and PkBudg1000; IMAGE, MESSAGE and TIAM-UCL pathways; GCAM is no longer listed. Databases generated earlier with the old scenarios keep working: they keep their names in the Prospective databases list and in prospective calculations.
+- **Scenario files are downloaded on first use** (#281). premise no longer ships them: the first run of a scenario downloads its file with the premise key, so it needs internet. The file is kept in MApper's own data folder for later runs.
 
 ### Fixed
 
-- **pLCA works in the Windows app.** Every prospective run on Windows ended in "Error: 'NoneType' object is not callable", completed in 0:00. The Windows build had installed a newer wurst (0.5.3) that does not work with the Brightway version MApper uses, so premise could not read the base database. wurst is now pinned to 0.4 (and pyarrow to 22.0.0, which premise 2.5.2 also needs), and the Windows release build now checks that premise and wurst import in the packaged app before it builds the installer.
-- **pLCA errors say what went wrong.** A failed run shows `<ExceptionType>: <message>` instead of a bare message, and mapper.log gets the full traceback (before, nothing was logged). If premise itself cannot be loaded, MApper still starts and the run reports the real import error.
+- **pLCA works in the Windows app** (#281). Every prospective run on Windows ended in "Error: 'NoneType' object is not callable", completed in 0:00. The Windows build had installed a newer wurst (0.5.3) that does not work with the Brightway version MApper uses, so premise could not read the base database. wurst is now pinned to 0.4 (and pyarrow to 22.0.0, which premise 2.5.2 also needs), and the Windows release build now checks that premise and wurst import in the packaged app before it builds the installer.
+- **pLCA errors say what went wrong** (#281). A failed run shows `<ExceptionType>: <message>` instead of a bare message, and mapper.log gets the full traceback (before, nothing was logged). If premise itself cannot be loaded, MApper still starts and the run reports the real import error.
 
 ## [0.5.1] — 2026-12-03
 

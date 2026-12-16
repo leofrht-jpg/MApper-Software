@@ -57,6 +57,9 @@ for pkg in [
     "jsonschema_specifications", "country_converter", "premise_gwp", "unfold",
     "sparse", "prettytable", "schema", "cryptography", "requests", "certifi",
     "frictionless",
+    # premise 2.5: portalocker guards its caches (on Windows it imports
+    # pywin32 modules); pycountry ships the JSON databases premise reads.
+    "portalocker", "pycountry",
 ]:
     try:
         d, b, h = collect_all(pkg)

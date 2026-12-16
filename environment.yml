@@ -85,7 +85,7 @@ dependencies:
   #
   # DO NOT "fix" the solve by relaxing numpy to 2.x. numpy 2 breaks the pinned
   # stack in three independent ways: bw2data 3.6.6 uses the removed `np.NaN`
-  # (26 lines in its package), brightway2 2.4.7 declares `numpy <2`, and premise 2.1.3
+  # (26 lines in its package), brightway2 2.4.7 declares `numpy <2`, and premise 2.5.2
   # hard-pins `numpy <2.0.0`. numpy 1.26.4 plus the --no-deps install above is
   # the only combination that satisfies all of them at once.
   #
@@ -116,7 +116,7 @@ dependencies:
 
       # ── Prospective LCA ─────────────────────────────────────────────────────
       # Not on conda-forge at this version; pip-installed in the dev env too.
-      - premise==2.1.3
+      - premise==2.5.2
       - xarray==2024.2.0
 
       # ── Test tooling ────────────────────────────────────────────────────────

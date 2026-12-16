@@ -121,7 +121,7 @@ to recreate it.
 >
 > Do **not** raise numpy to 2.x to make the solve succeed: `bw2data 3.6.6`
 > uses the removed `np.NaN`, `brightway2 2.4.7` declares `numpy <2`, and
-> `premise 2.1.3` hard-pins `numpy <2.0.0`.
+> `premise 2.5.2` hard-pins `numpy <2.0.0`.
 >
 > Verify with:
 >

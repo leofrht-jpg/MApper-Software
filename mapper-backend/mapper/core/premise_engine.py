@@ -20,19 +20,37 @@ distributed with the package. It is loaded from, in order of precedence:
 
 If neither is present, :class:`PremiseKeyMissingError` is raised with
 instructions for the user.
+
+premise is imported at module import, as before, but inside a guard: a
+premise or wurst import that fails inside the frozen app must not stop the
+backend from starting, and it must reach the user as its real error
+(:func:`load_premise`). wurst turns a failed import of its Brightway extractor
+into ``extract_brightway2_databases = None``, which premise 2.1.3 then called
+and reported only as "'NoneType' object is not callable" (Windows, 0.5.1).
+
+The import stays EARLY on purpose: premise configures logging when it loads
+(``disable_existing_loggers=True`` and a root ``unlinked.log`` handler), and
+``log_config.configure_logging`` undoes that for MApper, which only works if
+premise was imported first. premise configures logging again during a run, so
+:meth:`ProspectiveDBGenerator.generate` re-enables MApper's loggers when it ends.
 """
 from __future__ import annotations
 
+import importlib
+import importlib.metadata
+import importlib.util
 import logging
 import os
+import re
 import time
 import traceback
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Any, Callable, Literal, Mapping
 
 import platformdirs
-from premise import NewDatabase, clear_cache
+import yaml
 
 
 logger = logging.getLogger(__name__)
@@ -80,59 +98,227 @@ def premise_key_available() -> bool:
         return False
 
 
+# ── Loading premise ──────────────────────────────────────────────────────────
+
+
+class PremiseUnavailableError(RuntimeError):
+    """premise, or the wurst Brightway extractor it relies on, cannot be imported."""
+
+
+#: Set by tests to a stand-in for premise's ``NewDatabase``. ``None`` means
+#: "load the real one through :func:`load_premise`".
+NewDatabase: Any = None
+
+
+def premise_version() -> str:
+    """Installed premise version, read from package metadata (no import)."""
+    try:
+        return importlib.metadata.version("premise")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def load_premise() -> Any:
+    """Import premise and return ``NewDatabase``, or raise with the real cause.
+
+    Checks the wurst extractor premise reads the base database with. If wurst
+    left it as ``None`` (its own ``except ImportError`` fallback), the module is
+    imported again so the ImportError that caused it is reported verbatim.
+    """
+    try:
+        new_database = importlib.import_module("premise.new_database")
+        importlib.import_module("premise.clean_datasets")
+    except Exception as exc:  # noqa: BLE001 (any import failure is reported as is)
+        raise PremiseUnavailableError(
+            f"premise {premise_version()} could not be loaded: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    import wurst
+
+    if getattr(wurst, "extract_brightway2_databases", None) is None:
+        try:
+            importlib.import_module("wurst.brightway.extract_database")
+        except Exception as exc:  # noqa: BLE001
+            raise PremiseUnavailableError(
+                "premise cannot read Brightway databases: wurst's Brightway extractor "
+                f"failed to import ({type(exc).__name__}: {exc})"
+            ) from exc
+        raise PremiseUnavailableError(
+            "premise cannot read Brightway databases: wurst.extract_brightway2_databases "
+            "is None although wurst.brightway.extract_database imports"
+        )
+    return new_database.NewDatabase
+
+
+def _import_premise_early() -> None:
+    """Import premise now (see the module docstring); a failure is not raised
+    here but again, with its cause, by :func:`load_premise` when a run starts."""
+    try:
+        importlib.import_module("premise.new_database")
+        importlib.import_module("premise.clean_datasets")
+    except Exception:  # noqa: BLE001 (reported by load_premise)
+        pass
+
+
+_import_premise_early()
+
+
+def premise_import_report() -> tuple[bool, str]:
+    """Import premise and the chain it needs; ``(ok, text)`` for the self-check.
+
+    Used by ``desktop_entry.py --self-check-premise`` in the release workflow,
+    so a frozen build that cannot run pLCA fails the build instead of a user.
+    """
+    lines = []
+    for mod in (
+        "wurst",
+        "wurst.brightway.extract_database",
+        "wurst.brightway.write_database",
+        "bw2data",
+        "bw2io",
+        "premise",
+        "premise.new_database",
+        "premise.clean_datasets",
+        "premise.data_collection",
+        "premise.scenario_downloader",
+    ):
+        try:
+            importlib.import_module(mod)
+            lines.append(f"ok   {mod}")
+        except Exception:  # noqa: BLE001
+            lines.append(f"FAIL {mod}\n{traceback.format_exc()}")
+            return False, "\n".join(lines)
+    try:
+        load_premise()
+        versions = supported_ecoinvent_versions()
+    except Exception:  # noqa: BLE001
+        lines.append(f"FAIL load_premise\n{traceback.format_exc()}")
+        return False, "\n".join(lines)
+    lines.append(
+        f"ok   premise {premise_version()}, ecoinvent {', '.join(versions)}"
+    )
+    return True, "\n".join(lines)
+
+
+# ── ecoinvent version of the base database ───────────────────────────────────
+
+
+@lru_cache(maxsize=1)
+def _premise_constants() -> dict:
+    """premise's ``iam_variables_mapping/constants.yaml``, read WITHOUT importing
+    premise, so the version check works even when the import would fail."""
+    spec = importlib.util.find_spec("premise")
+    if spec is None or not spec.submodule_search_locations:
+        raise PremiseUnavailableError("premise is not installed")
+    for root in spec.submodule_search_locations:
+        path = Path(root) / "iam_variables_mapping" / "constants.yaml"
+        if path.is_file():
+            with path.open(encoding="utf-8") as fh:
+                return yaml.safe_load(fh) or {}
+    raise PremiseUnavailableError(
+        "premise's constants.yaml (iam_variables_mapping) is missing from this installation"
+    )
+
+
+def _version_key(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in v.split("."))
+
+
+def supported_ecoinvent_versions() -> list[str]:
+    """ecoinvent versions the installed premise accepts, oldest first."""
+    raw = _premise_constants().get("SUPPORTED_EI_VERSIONS") or []
+    return sorted((str(v) for v in raw), key=_version_key)
+
+
+def supported_range_text() -> str:
+    versions = supported_ecoinvent_versions()
+    return f"{versions[0]} to {versions[-1]}" if versions else "no ecoinvent version"
+
+
+# ``ecoinvent-3.12-cutoff``, ``ecoinvent_3_11_cutoff``, ``ecoinvent 3.10.1 apos``.
+_EI_NAME_VERSION = re.compile(
+    r"ecoinvent[\s_-]*(\d+)[._-](\d+)(?:[._-](\d+))?(?![\d])", re.IGNORECASE
+)
+# Keys premise (2.4.9.2+) writes on the databases it exports.
+_EI_METADATA_KEYS = ("ecoinvent_version", "ecoinvent version")
+
+
+def detect_ecoinvent_version(
+    base_db: str, metadata: Mapping[str, Any] | None = None
+) -> tuple[str | None, str | None]:
+    """Return ``(version, source)``; source is ``"metadata"`` or ``"name"``.
+
+    Stored metadata wins. MApper's own ecoinvent import stores none, so for an
+    imported release the version comes from its name
+    (``ecoinvent-<version>-<system model>``). ``(None, None)`` when neither
+    says; the caller must then refuse rather than guess.
+    """
+    for key in _EI_METADATA_KEYS:
+        value = (metadata or {}).get(key)
+        if value is not None and re.fullmatch(r"\d+\.\d+(?:\.\d+)?", str(value).strip()):
+            return str(value).strip(), "metadata"
+    m = _EI_NAME_VERSION.search(base_db)
+    if m:
+        major, minor, patch = m.groups()
+        return (f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"), "name"
+    return None, None
+
+
+def check_ecoinvent_version(base_db: str, version: str | None) -> str:
+    """Return ``version`` if premise supports it, else raise ``ValueError``."""
+    pv = premise_version()
+    if version is None:
+        raise ValueError(
+            f"Cannot tell which ecoinvent version '{base_db}' is: its name does not "
+            "contain one (for example ecoinvent-3.12-cutoff) and it carries no "
+            f"version metadata. premise {pv} supports ecoinvent {supported_range_text()}."
+        )
+    if version not in supported_ecoinvent_versions():
+        raise ValueError(
+            f"premise {pv} does not support ecoinvent {version} (base database "
+            f"'{base_db}'). It supports ecoinvent {supported_range_text()}."
+        )
+    return version
+
+
 # ── Scenario catalogue ────────────────────────────────────────────────────────
 
-# Canonical IAM identifiers as expected by premise's ``model`` parameter.
-AVAILABLE_IAMS: list[str] = [
-    "remind",
-    "remind-eu",
-    "image",
-    "message",
-    "gcam",
-    "tiam-ucl",
-]
+# IAM -> pathways premise can generate. premise 2.5 no longer ships IAM files:
+# it downloads them, decrypted with the premise key, from one Zenodo record
+# (premise.scenario_downloader.ZENODO_IAM_SCENARIO_RECORD_ID). This list is
+# the intersection of that record's files and premise's SUPPORTED_PATHWAYS.
+# Measured for premise 2.5.2, record 22227290 (35 files). The REMIND Base,
+# PkBudg500 and PkBudg1150 pathways are no longer in it: REMIND's nearest
+# baseline is NPi (current policies). GCAM and WITCH have no files there.
+# tests/test_premise_engine.py fails when premise moves to another record, so
+# an upgrade forces this list to be checked again.
+IAM_SCENARIO_RECORD_ID = "22227290"
 
-# IAM → supported SSP/pathway labels. Source of truth:
-#   1. premise/iam_variables_mapping/constants.yaml → SUPPORTED_PATHWAYS
-#      (only SSP1, SSP2, SSP5 — no SSP3/SSP4 in upstream premise).
-#   2. premise/data/iam_output_files/*.csv (actual shipped scenario CSVs).
-#   3. premise dashboard: https://premisedash-6f5a0259c487.herokuapp.com/
-# Not every premise build ships every scenario file; REMIND-EU / MESSAGE /
-# GCAM / TIAM-UCL pathways come via paid or newer data packages, and missing
-# files will surface as a clear premise error at generate time.
 SSPS_BY_IAM: dict[str, list[str]] = {
-    # REMIND ships 15 scenarios in the core premise package (ecoinvent 3.10):
-    # SSP1/SSP2/SSP5 × {Base, NDC, NPi, PkBudg500, PkBudg1150}. SSP2-PkBudg900
-    # is a common add-on scenario.
     "remind": [
-        "SSP1-Base", "SSP1-NDC", "SSP1-NPi",
-        "SSP1-PkBudg500", "SSP1-PkBudg1150",
-        "SSP2-Base", "SSP2-NDC", "SSP2-NPi",
-        "SSP2-PkBudg500", "SSP2-PkBudg900", "SSP2-PkBudg1150",
-        "SSP5-Base", "SSP5-NDC", "SSP5-NPi",
-        "SSP5-PkBudg500", "SSP5-PkBudg1150",
+        "SSP1-NPi", "SSP1-PkBudg1000", "SSP1-PkBudg650",
+        "SSP2-NDC", "SSP2-NPi", "SSP2-PkBudg1000", "SSP2-PkBudg650",
+        "SSP3-rollBack",
     ],
     "remind-eu": [
-        "SSP1-PkBudg500", "SSP1-PkBudg1150",
-        "SSP2-Base", "SSP2-PkBudg500", "SSP2-PkBudg900", "SSP2-PkBudg1150",
-        "SSP5-Base", "SSP5-PkBudg500", "SSP5-PkBudg1150",
+        "SSP2-NDC", "SSP2-NPi", "SSP2-PkBudg1000", "SSP2-PkBudg650",
     ],
-    # IMAGE ships 4 scenarios in the core premise package; SSP1-RCP19/RCP26
-    # and SSP3-Base are available via the extended data package.
     "image": [
-        "SSP1-Base", "SSP1-RCP19", "SSP1-RCP26",
-        "SSP2-Base", "SSP2-RCP19", "SSP2-RCP26",
+        "SSP1-L", "SSP1-M", "SSP1-VLLO",
+        "SSP2-L", "SSP2-M", "SSP2-VLHO",
+        "SSP3-H", "SSP5-H",
     ],
     "message": [
-        "SSP2-Base", "SSP2-RCP19", "SSP2-RCP26",
-    ],
-    "gcam": [
-        "SSP2-Base", "SSP2-NDC", "SSP2-NPi",
+        "SSP1-L", "SSP2-L", "SSP2-LO", "SSP2-M", "SSP2-ML",
+        "SSP3-H", "SSP4-LO", "SSP5-H", "SSP5-LO",
     ],
     "tiam-ucl": [
-        "SSP2-Base", "SSP2-RCP19", "SSP2-RCP26", "SSP2-RCP45",
+        "SSP2-RCP19", "SSP2-RCP26", "SSP2-RCP45",
     ],
 }
+
+# Canonical IAM identifiers as expected by premise's ``model`` parameter.
+AVAILABLE_IAMS: list[str] = list(SSPS_BY_IAM)
 
 # Flattened union, stable-ordered for backwards compatibility.
 AVAILABLE_SSPS: list[str] = sorted({s for lst in SSPS_BY_IAM.values() for s in lst})
@@ -145,6 +331,11 @@ ProspectiveMode = Literal["separate", "superstructure"]
 
 # SDF files are stored per-project under the mapper user-data dir.
 SDF_ROOT = Path(platformdirs.user_data_dir("mapper")) / "plca" / "sdf"
+
+# premise downloads IAM files into the scenario "filepath" folder. Its default
+# is inside the installed package, which is read-only or signed in the
+# packaged app, so MApper gives it a per-user folder. Not project data.
+IAM_FILES_DIR = Path(platformdirs.user_data_dir("mapper")) / "premise_iam"
 
 
 def prospective_db_name(base_db: str, iam: str, ssp: str, year: int) -> str:
@@ -184,11 +375,12 @@ class ProspectiveDBGenerator:
         iam: str,
         ssp: str,
         years: list[int],
-        source_version: str = "3.10",
+        source_version: str | None = None,
         system_model: str = "cutoff",
         mode: ProspectiveMode = "separate",
         sdf_dir: Path | None = None,
         on_progress: ProgressCallback | None = None,
+        iam_dir: Path | None = None,
     ) -> None:
         iam_l = iam.lower()
         if iam_l not in AVAILABLE_IAMS:
@@ -206,6 +398,12 @@ class ProspectiveDBGenerator:
         if mode == "superstructure" and len(set(years)) < 2:
             raise ValueError("Superstructure mode requires at least two target years")
 
+        # Never default the version: premise transforms by version-specific
+        # mappings, and 0.5.1 handed every base database to premise as 3.10.
+        if source_version is None:
+            source_version, _ = detect_ecoinvent_version(base_db)
+        check_ecoinvent_version(base_db, source_version)
+
         self.base_db = base_db
         self.iam = iam_l
         self.ssp = ssp
@@ -214,6 +412,7 @@ class ProspectiveDBGenerator:
         self.system_model = system_model
         self.mode: ProspectiveMode = mode
         self.sdf_dir = sdf_dir or SDF_ROOT
+        self.iam_dir = iam_dir or IAM_FILES_DIR
         self._cb = on_progress
 
     def _emit(self, stage: str, pct: float) -> None:
@@ -235,21 +434,48 @@ class ProspectiveDBGenerator:
 
         Raises :class:`PremiseKeyMissingError` if the key is not configured.
         """
+        try:
+            return self._generate()
+        finally:
+            # premise reconfigures logging during a run and disables every
+            # existing logger, MApper's too; the caller logs a failure next.
+            from mapper.core.log_config import reenable_mapper_loggers
+
+            reenable_mapper_loggers()
+
+    def _generate(self) -> GenerationResult:
         key = load_premise_key()
 
         self._emit("initialising", 0.02)
+        new_database = NewDatabase if NewDatabase is not None else load_premise()
+        self.iam_dir.mkdir(parents=True, exist_ok=True)
         scenarios = [
-            {"model": self.iam, "pathway": self.ssp, "year": year}
+            {
+                "model": self.iam,
+                "pathway": self.ssp,
+                "year": year,
+                "filepath": str(self.iam_dir),
+            }
             for year in self.years
         ]
         t0 = time.time()
-        ndb = NewDatabase(
+        logger.info(
+            "premise %s: %s (ecoinvent %s, %s) %s %s %s, %s mode",
+            premise_version(), self.base_db, self.source_version, self.system_model,
+            self.iam, self.ssp, self.years, self.mode,
+        )
+        ndb = new_database(
             scenarios=scenarios,
             source_db=self.base_db,
             source_version=self.source_version,
             key=key,
             system_model=self.system_model,
             quiet=True,
+            # premise 2.5 defaults: reports go to <cwd>/export (unwanted, and
+            # slow), and imported inventories now keep their uncertainty.
+            # Keep 0.5.1's behaviour on both.
+            generate_reports=False,
+            keep_imports_uncertainty=False,
         )
         self._emit("loading inventories", 0.1)
 
@@ -321,6 +547,6 @@ class ProspectiveDBGenerator:
 
 def clear_premise_cache() -> None:
     try:
-        clear_cache()
+        importlib.import_module("premise.utils").clear_cache()
     except Exception:
         pass

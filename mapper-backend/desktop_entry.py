@@ -109,6 +109,18 @@ def _anchor_writable_cwd() -> None:
 # MUST run before importing mapper.main (which transitively imports premise).
 _anchor_writable_cwd()
 
+# ``mapper-backend --self-check-premise``: import premise and the wurst chain
+# it reads Brightway databases with, print each module, exit 1 on the first
+# failure with its traceback. The release workflow runs it on the frozen build,
+# because an import that fails only when frozen otherwise surfaces as a pLCA
+# error on a user's machine (0.5.1 on Windows). Starts no server.
+if "--self-check-premise" in sys.argv:
+    from mapper.core.premise_engine import premise_import_report
+
+    _ok, _report = premise_import_report()
+    print(_report, flush=True)
+    sys.exit(0 if _ok else 1)
+
 import uvicorn  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 

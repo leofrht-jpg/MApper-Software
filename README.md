@@ -144,7 +144,7 @@ Ratio is reported as a lower bound.
 - **Backend:** FastAPI + Python 3.11
 - **LCA engine:** Brightway2 + bw2calc with UMFPACK factorisation reuse — each premise db is factorised once and back-substituted for every subsequent solve. UMFPACK is bundled in the macOS desktop build via `mapper-desktop.spec`, and in the Windows installer from 0.4.1 on (the 0.4.0 Windows installer has no UMFPACK, see "The sparse solver" below), so those builds get this path: the Danish fleet case (3 LCI scenarios × 26 years × 25 indicators) completes in **under a minute**, down from ≈ 54 minutes. See DESKTOP.md → "UMFPACK in the frozen build"
 - **DSM engine:** Cohort-based dynamic stock model with Weibull survival
-- **Prospective:** premise 2.1.3
+- **Prospective:** premise 2.5.2 (ecoinvent 3.5 to 3.12)
 - **Desktop packaging:** Tauri v2
 
 ## Download and install

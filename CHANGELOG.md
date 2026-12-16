@@ -12,6 +12,16 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Changed
+
+- **premise 2.5.2 (was 2.1.3): prospective databases from ecoinvent 3.11 and 3.12.** premise now accepts ecoinvent 3.5 to 3.12. It no longer ships the IAM scenario files: the first run of a scenario downloads it from Zenodo with the premise key (internet needed), into a MApper folder rather than the app. The scenario list follows what premise can download: REMIND SSP1/SSP2 NPi, PkBudg650 and PkBudg1000, SSP2 NDC and SSP3 rollBack; REMIND Base, PkBudg500 and PkBudg1150 are gone (NPi is REMIND's nearest baseline), and GCAM has no files. IMAGE, MESSAGE, REMIND-EU and TIAM-UCL list their current pathways. Databases generated before stay usable.
+
+### Fixed
+
+- **pLCA no longer hands every base database to premise as ecoinvent 3.10.** The version is read from the base database (premise metadata, else its name, `ecoinvent-<version>-<system model>`) and the page shows it under the base database. An unsupported or unreadable version is refused before anything starts, naming the premise version and the range it supports.
+- **A pLCA failure names its cause.** The page shows `<ExceptionType>: <message>` and mapper.log gets the full traceback; before, a run could end in "Error: 'NoneType' object is not callable", completed in 0:00, with nothing logged. premise is loaded only when a run starts, so a broken premise no longer stops the backend starting, and when wurst cannot import its Brightway extractor the error names the ImportError behind it.
+- **The Windows release build checks it can run pLCA.** After freezing, the workflow runs the sidecar with `--self-check-premise`, which imports premise and the wurst chain and fails the build with the real ImportError.
+
 ## [0.5.1] — 2026-12-03
 
 ### Added

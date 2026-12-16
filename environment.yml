@@ -117,6 +117,11 @@ dependencies:
       # ── Prospective LCA ─────────────────────────────────────────────────────
       # Not on conda-forge at this version; pip-installed in the dev env too.
       - premise==2.5.2
+      # premise asks for wurst>=0.4, so an unpinned solve takes the newest.
+      # wurst 0.5 targets Brightway 2.5 (bw2data 4): with bw2data 3.6.6 its
+      # Brightway layer imports as None. The 0.5.1 Windows build got 0.5.3,
+      # and every pLCA run there failed with "'NoneType' object is not callable".
+      - wurst==0.4
       - xarray==2024.2.0
 
       # ── Test tooling ────────────────────────────────────────────────────────

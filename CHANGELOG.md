@@ -12,9 +12,16 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-17
+
 ### Fixed
 
-- Fixed: downloads from the Windows app (premise scenario files, ecoinvent account import) failed with a missing TLS certificate bundle.
+- Fixed: downloads from the Windows app (premise scenario files, ecoinvent account import) failed with a missing TLS certificate bundle (#285). The Windows build of 0.5.2 used a newer certifi that no longer carries its own certificate file and looks for the conda one instead, which was not in the app. The certificate bundle is now shipped with the app on both platforms, and the app points HTTPS clients at a file that exists. Certificate checks stay on. The Windows release build now runs `--self-check-network` on the packaged backend, an HTTPS download from zenodo.org, and fails if it does not succeed; the macOS build runs the same check (RELEASING.md).
+
+### Changed
+
+- **CI runs the backend and frontend suites only when a change can affect them** (#284). The three required checks keep their names; for a change that cannot affect a suite, that job runs on a Linux runner, prints "no backend changes; skipped" (or "no frontend changes; skipped") and passes. A push to main, a manual run, or a change to any workflow file runs everything.
+- **Dependency updates.** @types/node 26.6.12, eslint 10.17.0, jsdom 31.3.0, typescript-eslint 8.75.0 and vite 8.4.2 (#279); @tanstack/react-virtual 3.14.34 and lucide-react 1.91.0 (#280).
 
 ## [0.5.2] — 2026-12-16
 

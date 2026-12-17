@@ -85,7 +85,18 @@ Nothing may be merged during the build.
    build points at `:8000`, and the packaged app then reaches no backend.
 3. **PyInstaller freeze:** `pyinstaller mapper-desktop.spec --noconfirm --clean`.
    The log must say UMFPACK was bundled ("1 extension(s) + 10 SuiteSparse
-   dylibs"). For 0.3.1 it also reported `pyproject.toml` bundled.
+   dylibs"). For 0.3.1 it also reported `pyproject.toml` bundled. It must also
+   say `bundled CA bundle ... -> ssl/cacert.pem` (the freeze stops if there is
+   none).
+3a. **Self-checks of the frozen sidecar**, with a temporary `HOME`,
+   `BRIGHTWAY2_DIR` and `MAPPER_LOG_DIR` under `env -i`:
+   `dist/mapper-backend/mapper-backend --self-check-premise` and
+   `dist/mapper-backend/mapper-backend --self-check-network`. Both must exit 0.
+   The network check needs internet: it finds the CA bundle and makes an HTTPS
+   request to https://zenodo.org with certificate verification, through
+   `requests` and through `urllib`. 0.5.2 for Windows shipped without a CA
+   bundle and every download failed (fixed in 0.5.3); the Windows workflow runs the same
+   two checks.
 4. **Stage with `cp -RL`** into `mapper-tauri/resources/mapper-backend`,
    dereferencing symlinks. The staged tree must contain 0 symlinks.
 5. **Finder test before `tauri build`:**

@@ -210,6 +210,27 @@ jobs:
           & $exe --self-check-premise
           if ($LASTEXITCODE -ne 0) { throw "frozen sidecar cannot import premise (exit $LASTEXITCODE)" }
 
+      # (b3) The frozen sidecar finds a TLS CA bundle and can download over
+      # HTTPS with certificate verification (requests and urllib, to
+      # https://zenodo.org). 0.5.2 shipped without one: conda-forge certifi
+      # 2026.11.20 looks for <bundle>\ssl\cacert.pem, nothing put it there, and
+      # every premise or ecoinvent download failed. Needs the runner's network.
+      - name: Self-check the frozen sidecar can download over HTTPS
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "mapper-selfcheck-net"
+          Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$tmp\logs", "$tmp\bw" | Out-Null
+          $env:MAPPER_LOG_DIR = "$tmp\logs"
+          $env:BRIGHTWAY2_DIR = "$tmp\bw"
+          # The runner's own CA variables must not mask a missing bundle.
+          Remove-Item Env:SSL_CERT_FILE, Env:REQUESTS_CA_BUNDLE, Env:CURL_CA_BUNDLE -ErrorAction SilentlyContinue
+          $exe = (Resolve-Path "mapper-backend/dist/mapper-backend/mapper-backend.exe").Path
+          $bundle = Join-Path (Split-Path $exe) "_internal\ssl\cacert.pem"
+          if (-not (Test-Path $bundle)) { throw "CA bundle missing from the frozen sidecar: $bundle" }
+          & $exe --self-check-network
+          if ($LASTEXITCODE -ne 0) { throw "frozen sidecar cannot download over HTTPS (exit $LASTEXITCODE)" }
+
       # (c) Start the frozen sidecar the way the app does, on a spare port with
       # throwaway Brightway and log directories, and read its own startup line.
       # No project, no database, nothing of a user's is involved (a fresh runner).

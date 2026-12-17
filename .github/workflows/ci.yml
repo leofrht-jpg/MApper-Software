@@ -20,55 +20,141 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ── Which parts can this change affect? ─────────────────────────────────────
+  # GitHub's macOS arm64 runners are often unavailable ("The job was not
+  # acquired by Runner of type hosted"), and the macOS backend job is a
+  # required check, so it blocked PRs that cannot affect the backend (frontend
+  # Dependabot bumps, build logs, docs). This job decides, from a plain git diff
+  # against the PR base, which suites the change can affect. The three required
+  # jobs below still always run and keep their names, so branch protection is
+  # unchanged; an unaffected one moves to ubuntu-latest (no macOS runner
+  # needed), prints "no ... changes; skipped" and finishes green in seconds.
+  #
+  # Fail-safe: a push to main, a manual run, or any failure of this job counts
+  # as "affected", and the suites run exactly as before.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Decide which suites to run
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "event $EVENT: every suite counts as affected"
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Three-dot diff: what the PR changes relative to where it branched.
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "changed files:"
+          printf '%s\n' "$files" | sed 's/^/  /'
+          backend=false; frontend=false
+          # Backend: its code and tests (mapper-desktop.spec lives there too),
+          # the conda environment, the scripts CI and the release builds call,
+          # and any workflow file.
+          if printf '%s\n' "$files" | grep -qE '^(mapper-backend/|environment\.yml$|scripts/|\.github/workflows/)'; then
+            backend=true
+          fi
+          # Frontend: its code, tests and lock file, and any workflow file.
+          if printf '%s\n' "$files" | grep -qE '^(mapper-frontend/|\.github/workflows/)'; then
+            frontend=true
+          fi
+          echo "backend affected: $backend"
+          echo "frontend affected: $frontend"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+
   # ── Frontend ────────────────────────────────────────────────────────────────
   # Platform-independent (jsdom), so one runner is enough.
   frontend:
     name: frontend
+    needs: changes
+    # Runs even if `changes` failed; RUN is then "true" (fail-safe).
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RUN: ${{ needs.changes.outputs.frontend != 'false' }}
     defaults:
       run:
         working-directory: mapper-frontend
     steps:
       - uses: actions/checkout@v7
 
+      - name: No frontend changes
+        if: env.RUN != 'true'
+        run: echo "no frontend changes; skipped (the type-check and unit tests below did not run)"
+
       # Node 24, not 25: vitest workers were seen hanging under 25.9.0. That was
       # probably an artefact of a half-materialised node_modules rather than Node
       # itself (25.9.0 runs the suite fine on a warm tree), but CI pins the
       # version that has never been in question.
       - uses: actions/setup-node@v7
+        if: env.RUN == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: mapper-frontend/package-lock.json
 
       - run: npm ci
+        if: env.RUN == 'true'
 
       - name: Type-check
+        if: env.RUN == 'true'
         run: npm run type-check
 
       - name: Unit tests
+        if: env.RUN == 'true'
         run: npx vitest run
 
   # ── Backend ─────────────────────────────────────────────────────────────────
   # macOS and Windows are the two platforms MApper ships desktop builds for.
+  #
+  # The job NAME always comes from matrix.os, so the required checks keep their
+  # names. When the backend is not affected, the job runs on ubuntu-latest
+  # instead (no macOS or Windows runner is requested) and every step but the
+  # first is skipped.
   backend:
     name: backend (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    needs: changes
+    # Runs even if `changes` failed; RUN is then "true" (fail-safe).
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.changes.outputs.backend != 'false' && matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 60
+    env:
+      RUN: ${{ needs.changes.outputs.backend != 'false' }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
 
     steps:
+      - name: No backend changes
+        if: env.RUN != 'true'
+        run: echo "no backend changes; skipped (runner ${{ runner.os }}, not ${{ matrix.os }}; no test ran)"
+
       - uses: actions/checkout@v7
+        if: env.RUN == 'true'
 
       # A cold conda solve of the Brightway2 + premise stack is the slowest part
       # of this workflow by a wide margin, so the package cache is what makes CI
       # fast enough that people actually wait for it. Keyed on environment.yml:
       # any dependency change invalidates it.
       - name: Cache conda packages
+        if: env.RUN == 'true'
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/conda_pkgs
@@ -76,6 +162,7 @@ jobs:
           restore-keys: conda-${{ runner.os }}-
 
       - uses: conda-incubator/setup-miniconda@v4
+        if: env.RUN == 'true'
         # Point conda's package cache at the directory cached above; without
         # this the cache step would archive an empty directory every run.
         env:
@@ -99,7 +186,7 @@ jobs:
       # documented command still resolves, since macOS release builds depend on
       # it for the prospective-LCA fast path.
       - name: Install scikit-umfpack (macOS only)
-        if: runner.os != 'Windows'
+        if: env.RUN == 'true' && runner.os != 'Windows'
         shell: bash -el {0}
         run: conda install -q -y -c conda-forge scikit-umfpack=0.3.3 suitesparse
 
@@ -107,14 +194,14 @@ jobs:
       # bash -el on macOS, pwsh on Windows (setup-miniconda's documented values).
       - name: Report environment
         shell: bash -el {0}
-        if: runner.os != 'Windows'
+        if: env.RUN == 'true' && runner.os != 'Windows'
         run: |
           conda info
           python -c "import bw2data, sys; print('python', sys.version); print('bw2data', bw2data.__version__)"
 
       - name: Report environment
         shell: pwsh
-        if: runner.os == 'Windows'
+        if: env.RUN == 'true' && runner.os == 'Windows'
         run: |
           conda info
           python -c "import bw2data, sys; print('python', sys.version); print('bw2data', bw2data.__version__)"
@@ -130,7 +217,7 @@ jobs:
       # hermetic and the ecoinvent-dependent tests take their documented skip
       # path (see the note on the Windows step).
       - name: Backend tests
-        if: runner.os != 'Windows'
+        if: env.RUN == 'true' && runner.os != 'Windows'
         shell: bash -el {0}
         run: |
           mkdir -p "$RUNNER_TEMP/bw2"
@@ -170,7 +257,7 @@ jobs:
       # graph-traversal failures cannot arise in CI — those tests never execute
       # without LCI data.
       - name: Backend tests (one process per file)
-        if: runner.os == 'Windows'
+        if: env.RUN == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:BRIGHTWAY2_DIR = Join-Path $env:RUNNER_TEMP 'bw2'

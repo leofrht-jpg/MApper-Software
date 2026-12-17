@@ -69,6 +69,24 @@ for pkg in [
     except Exception as exc:  # noqa: BLE001 — a missing optional dep must not abort the freeze
         print(f"[spec] collect_all skipped for {pkg}: {exc}")
 
+# TLS CA bundle. conda-forge certifi (from 2026.11.20) ships no cacert.pem; its
+# certifi.where() returns sys.base_prefix/Library/ssl/cacert.pem (Windows, if it
+# exists) or sys.base_prefix/ssl/cacert.pem, the ca-certificates package's file.
+# Frozen, sys.base_prefix is _internal/, where nothing put that file, so every
+# HTTPS download from the 0.5.2 Windows app failed. Copy the build env's bundle
+# to _internal/ssl/cacert.pem, the place certifi looks on both platforms;
+# desktop_entry also points SSL_CERT_FILE/REQUESTS_CA_BUNDLE at it
+# (mapper/core/ca_bundle.py). No bundle at build time stops the build.
+import certifi as _certifi
+
+_ca_src = _certifi.where()
+if not _os_early.path.isfile(_ca_src):
+    raise SystemExit(f"[spec] ERROR: no CA bundle at certifi.where() = {_ca_src}")
+datas += [(_ca_src, "ssl")]
+print(f"[spec] bundled CA bundle {_ca_src} -> ssl/{_os_early.path.basename(_ca_src)}")
+if _os_early.path.basename(_ca_src) != "cacert.pem":
+    raise SystemExit(f"[spec] ERROR: CA bundle is not named cacert.pem: {_ca_src}")
+
 # Bundle the ENTIRE mapper/data/ tree in ONE datas entry (recursive). This holds
 # ALL runtime reference data the frozen backend reads:
 #   - aesa/boundary_sets.json, aesa/sharing_data.json, aesa/carbon_budgets.json,

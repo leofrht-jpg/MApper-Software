@@ -109,6 +109,24 @@ def _anchor_writable_cwd() -> None:
 # MUST run before importing mapper.main (which transitively imports premise).
 _anchor_writable_cwd()
 
+# Point SSL_CERT_FILE / REQUESTS_CA_BUNDLE at a CA bundle that exists in the
+# frozen app. Without it every HTTPS download from the 0.5.2 Windows app failed
+# ("Could not find a suitable TLS CA certificate bundle"): see
+# mapper/core/ca_bundle.py. Before any import that could make a request.
+from mapper.core.ca_bundle import configure_ca_bundle  # noqa: E402
+
+configure_ca_bundle()
+
+# ``mapper-backend --self-check-network``: the CA bundle exists and an HTTPS
+# request with certificate verification succeeds (requests and urllib). The
+# release builds run it on the frozen sidecar. Starts no server.
+if "--self-check-network" in sys.argv:
+    from mapper.core.ca_bundle import network_report
+
+    _ok, _report = network_report()
+    print(_report, flush=True)
+    sys.exit(0 if _ok else 1)
+
 # ``mapper-backend --self-check-premise``: import premise and the wurst chain
 # it reads Brightway databases with, print each module, exit 1 on the first
 # failure with its traceback. The release workflow runs it on the frozen build,

@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed: downloads from the Windows app (premise scenario files, ecoinvent account import) failed with a missing TLS certificate bundle.
+
 ## [0.5.2] — 2026-12-16
 
 ### Added

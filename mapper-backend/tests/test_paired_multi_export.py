@@ -4,6 +4,7 @@ own sheet."""
 from __future__ import annotations
 
 import io
+import re
 
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
@@ -131,8 +132,10 @@ def test_samples_note_when_not_retained():
 def test_the_route_returns_a_workbook_named_for_the_comparison():
     r = client.post("/api/lca/monte-carlo/multi/export", json={"result": _result().model_dump()})
     assert r.status_code == 200
-    # build_export_filename: first item + the rest, MC token.
-    assert "A_-_Circular_EV+A0_-_Reference_EV_MC.xlsx" in r.headers["content-disposition"]
+    # First item, "+N" for the others: they are items, never "subsystems".
+    cd = r.headers["content-disposition"]
+    assert re.search(r'filename="MC_\d+it_\d+m_paired_A-Circular-EV\+1_\d{8}-\d{4}\.xlsx"', cd), cd
+    assert "subsystem" not in cd
     assert "Pairwise differences" in load_workbook(io.BytesIO(r.content)).sheetnames
 
 

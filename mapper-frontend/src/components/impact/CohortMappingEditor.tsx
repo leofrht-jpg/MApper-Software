@@ -23,7 +23,6 @@ import {
   uploadCohortMappings,
   type DimensionDef,
 } from '../../api/client'
-import { buildTemplateFilename } from '../../utils/exportFilename'
 import { IDENTIFIER_INPUT_PROPS } from '../ui/identifierInput'
 
 const COHORT_SEP = '|'
@@ -246,7 +245,7 @@ export function CohortMappingEditor() {
     try {
       await downloadCohortMappingsTemplate(
         activeSystem.id,
-        buildTemplateFilename(activeSystem.name, 'cohort_mappings', { fallback: 'system' }),
+        activeSystem.name,
       )
     } catch (e) {
       setStatus({ kind: 'error', msg: `Template download failed: ${e instanceof Error ? e.message : String(e)}` })

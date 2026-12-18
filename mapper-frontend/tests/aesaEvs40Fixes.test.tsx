@@ -98,7 +98,7 @@ describe('item 3: the export runs on a single-product result and says what happe
     render(<AESADashboard />)
     await act(async () => { fireEvent.click(screen.getByTestId('aesa-export-default')) })
     expect(spy).toHaveBeenCalledTimes(1)
-    const [cfg, , , , name] = spy.mock.calls[0]
+    const [cfg, , , name] = spy.mock.calls[0]
     expect(cfg.mfa_system_id).toBe('')
     expect(cfg.impact_basis).toBe('as_computed')
     expect(name).toBe('EV9-NMC811-99.8kWh')
@@ -128,7 +128,7 @@ describe('item 3: the packaged app goes through the backend, not a blob', () => 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ path: '/Users/x/Downloads/a.xlsx', bytes: 9 }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
     )
-    const out = await client.exportAESA({ id: 'd' } as any, RESULT(), 'f.xlsx', null, 'EV9')
+    const out = await client.exportAESA({ id: 'd' } as any, RESULT(), null, 'EV9')
     expect(out.path).toBe('/Users/x/Downloads/a.xlsx')
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
     expect(String(url)).toMatch(/\/aesa\/export\/save$/)

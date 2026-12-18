@@ -404,8 +404,11 @@ def test_export_lone_multi_dsm_produces_workbook(monkeypatch):
     response = asyncio.run(impact_api.post_export(body))
     assert response.status_code == 200
     cd = response.headers.get("content-disposition", "")
-    # Shared scheme: no axis marker; domain (LCA/pLCA) by run mode.
+    # Kind first (LCA/pLCA by run mode); "Nsc" only when there are several.
     import re
-    assert re.search(r'_(pLCA|LCA)\.xlsx"?', cd), f"Filename must use the shared scheme; got {cd!r}"
+    n = len(dsm_env.scenarios)
+    sc = rf"_{n}sc" if n > 1 else ""
+    assert re.search(rf'filename="(pLCA|LCA)_[^"]*{sc}_Test-System_\d{{8}}-\d{{4}}\.xlsx"', cd), (
+        f"Filename must use the shared scheme; got {cd!r}")
     assert "MultiDSM" not in cd
     assert ".xlsx" in cd

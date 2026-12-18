@@ -9,10 +9,7 @@ deleting it in the PR that resolves it.
 
 ### Backlog
 
-- [ ] **One readable pattern for export file names**: type, key settings, item
-  name. A Monte Carlo export came out as
-  `V2_FH_-_77_kWh_-_1_vkm+3_subsystems_MC`; wanted something like
-  `MC-<n_iterations>-<archetype_name>`. Review every export name.
+Nothing open.
 
 ### Waiting
 

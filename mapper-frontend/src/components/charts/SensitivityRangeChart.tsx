@@ -12,6 +12,7 @@ import { ChartExportButton } from './ChartExportButton'
 import { ChartExportContainer } from './ChartExportContainer'
 import { NumberFormatControl } from './NumberFormatControl'
 import { type useNumberFormatter } from './numberFormat'
+import { chartName, type ChartSubject } from './chartExport'
 
 type Fmt = ReturnType<typeof useNumberFormatter>
 
@@ -56,7 +57,7 @@ interface Props {
   unit: string
   label: string
   format: Fmt
-  filenameBase: string
+  filenameBase: ChartSubject
 }
 
 export function SensitivityRangeChart({
@@ -84,7 +85,7 @@ export function SensitivityRangeChart({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <NumberFormatControl settings={format.settings} onChange={format.setSettings} />
-          <ChartExportButton rasterOnly chartRef={chartRef} filename={`single_product_sensitivity_${filenameBase}`} />
+          <ChartExportButton rasterOnly chartRef={chartRef} filename={chartName('sensitivity', filenameBase)} />
         </div>
       </div>
 

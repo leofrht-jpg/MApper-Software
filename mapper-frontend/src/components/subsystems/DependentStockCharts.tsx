@@ -21,6 +21,7 @@ import { useNumberFormatter } from '../charts/numberFormat'
 import { StackedTotalTooltip } from '../charts/StackedTotalTooltip'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
+import type { ChartName } from '../charts/chartExport'
 
 // Stock counts default to fixed notation — they're integer/near-integer
 // quantities (vehicles, units), so scientific is rarely useful.
@@ -28,6 +29,8 @@ const STOCK_DEFAULT = { notation: 'fixed' as const, sigFigs: 3, decimals: 0 }
 
 interface DependentStockChartsProps {
   result: SimulationResult
+  /** For the charts' file names (they used to collide across subsystems). */
+  subsystemName?: string
   unitName?: string
   /**
    * Per-cohort colour overrides for THIS subsystem, keyed by BARE cohort key
@@ -43,7 +46,7 @@ interface DependentStockChartsProps {
 }
 
 export function DependentStockCharts({
-  result, unitName, cohortColors, collapsedStock, collapsedFlows, onToggleStock, onToggleFlows,
+  result, unitName, cohortColors, collapsedStock, collapsedFlows, onToggleStock, onToggleFlows, subsystemName,
 }: DependentStockChartsProps) {
   const { stockKeys, stockData, flowData } = useMemo(() => {
     const keys = new Set<string>()
@@ -91,7 +94,7 @@ export function DependentStockCharts({
       <Card
         title="Stock over time (by archetype)"
         chartRef={stockRef}
-        exportFilename="dependent_stock_by_archetype"
+        exportFilename={{ chart: 'sub-stock', subject: subsystemName }}
         extra={<NumberFormatControl settings={stockFormat.settings} onChange={stockFormat.setSettings} />}
         collapsed={collapsedStock}
         onToggle={onToggleStock}
@@ -126,7 +129,7 @@ export function DependentStockCharts({
       <Card
         title="Inflows vs outflows"
         chartRef={flowRef}
-        exportFilename="dependent_inflows_outflows"
+        exportFilename={{ chart: 'sub-flows', subject: subsystemName }}
         extra={<NumberFormatControl settings={flowFormat.settings} onChange={flowFormat.setSettings} />}
         collapsed={collapsedFlows}
         onToggle={onToggleFlows}
@@ -158,7 +161,7 @@ function Card({ title, children, chartRef, exportFilename, extra, collapsed, onT
   title: string
   children: React.ReactNode
   chartRef?: RefObject<HTMLDivElement | null>
-  exportFilename?: string
+  exportFilename?: ChartName
   extra?: React.ReactNode
   collapsed?: boolean
   onToggle?: () => void

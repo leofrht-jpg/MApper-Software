@@ -757,7 +757,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
                   runs={runs}
                   activeMethodKey={chartMethodKey}
                   format={valueFormat}
-                  filenameBase={activeRun.result.archetype_name.replace(/\s+/g, '_').toLowerCase()}
+                  filenameBase={{ subject: activeRun.result.archetype_name }}
                   methodSelector={
                     <MethodSelector
                       methods={activeRun.result.results.map((r) => ({

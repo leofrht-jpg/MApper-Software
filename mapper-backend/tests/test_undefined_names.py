@@ -94,7 +94,8 @@ def test_every_dsm_template_route_downloads(client, artifact):
     _seed()
     r = client.post(f"/api/dsm/systems/s/templates/{artifact}")
     assert r.status_code == 200, r.text[:300]
-    assert "Fleet_(EU)" in r.headers["content-disposition"]
+    assert 'filename="TPL-' in r.headers["content-disposition"]
+    assert "_Fleet-EU.xlsx" in r.headers["content-disposition"]
 
 
 def test_simulate_scenarios_with_a_scaling_rule(client):

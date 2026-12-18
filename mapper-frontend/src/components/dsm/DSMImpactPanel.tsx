@@ -8,7 +8,6 @@
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { buildExportFilename } from '../../utils/exportFilename'
 import { Calculator, AlertCircle, Loader2, Download, Layers } from 'lucide-react'
 import { BASE_SCENARIO, exportImpact, type MultiParamImpactResult } from '../../api/client'
 import {
@@ -51,6 +50,7 @@ import { tightStackedDomain } from '../charts/yAxisDomain'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
+import { methodShort } from '../../utils/exportName'
 
 const COHORT_SEP = '|'
 
@@ -448,7 +448,6 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
           }
           await exportImpact(
             { multi_dsm_result: envelope, year: selectedYear ?? null },
-            buildExportFilename(activeSystem.name, [], 'LCA'),
           )
           return
         }
@@ -476,7 +475,6 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
           }
           await exportImpact(
             { multi_param_result: envelope, year: selectedYear ?? null },
-            buildExportFilename(activeSystem.name, [], 'LCA'),
           )
           return
         }
@@ -1054,7 +1052,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
                 format={summaryFormat}
                 cohortKeys={cohortStackKeys}
                 cohortColorMap={cohortColorMap}
-                filenameBase={`static_impact_multi_dsm_${mfaLCAResult.method.join('_')}_${mfaLCAResult.scope}`}
+                filenameBase={{ subject: activeSystem?.name, params: [methodShort(mfaLCAResult.method), mfaLCAResult.scope] }}
               />
             ) : (
               <>
@@ -1066,7 +1064,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
                     <NumberFormatControl settings={summaryFormat.settings} onChange={summaryFormat.setSettings} />
                     <ChartExportButton
                       chartRef={impactAreaRef}
-                      filename={`impact_by_cohort_${mfaLCAResult.method.join('_')}_${mfaLCAResult.scope}`}
+                      filename={{ chart: 'impact-cohorts', subject: activeSystem?.name, params: [methodShort(mfaLCAResult.method), mfaLCAResult.scope] }}
                     />
                   </div>
                 </div>
@@ -1181,7 +1179,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
                   <NumberFormatControl settings={detailFormat.settings} onChange={detailFormat.setSettings} />
                   <ChartExportButton
                     chartRef={impactMaterialBarsRef}
-                    filename={`material_contribution_${detailYear ?? ''}_${mfaLCAResult.method.join('_')}`}
+                    filename={{ chart: 'material-contrib', subject: activeSystem?.name, params: [methodShort(mfaLCAResult.method), detailYear] }}
                   />
                 </div>
               </div>

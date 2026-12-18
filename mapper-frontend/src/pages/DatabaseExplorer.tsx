@@ -36,6 +36,7 @@ import {
   exportActivitySelection,
   getActivityExportDetails,
 } from '../api/client'
+import { browserExportName } from '../utils/browserExportName'
 
 // ── Activity Detail Panel ─────────────────────────────────────────────────────
 
@@ -347,7 +348,11 @@ async function exportSelectionCsv(activities: ActivitySummary[]): Promise<void> 
     ),
   ]
   const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })
-  downloadBlob(blob, `activities_selection_${new Date().toISOString().slice(0, 10)}.csv`)
+  // Built in the browser, so named here. Several databases: first one, "+N".
+  const dbs = [...new Set(ordered.map((d) => d.database))]
+  downloadBlob(blob, browserExportName({
+    kind: 'Activities', subject: dbs[0], extra: Math.max(0, dbs.length - 1), fallback: 'database', ext: 'csv',
+  }))
 }
 
 async function exportSelectionXlsx(activities: ActivitySummary[]): Promise<void> {

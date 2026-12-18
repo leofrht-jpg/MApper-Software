@@ -85,7 +85,7 @@ def _upload(data: bytes, filename: str = "rules.xlsx") -> UploadFile:
 def test_template_columns_examples_and_reference(system_and_subsystem):
     resp = asyncio.run(sub_api.dependency_rules_template(SYS_ID, SUB_ID))
     assert resp.status_code == 200
-    assert "dependency_rules_template.xlsx" in resp.headers["content-disposition"]
+    assert 'filename="TPL-dependency-rules_' in resp.headers["content-disposition"]
 
     wb = load_workbook(io.BytesIO(resp.body))
     assert wb.sheetnames == ["Rules", "Reference"]

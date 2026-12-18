@@ -121,7 +121,7 @@ export function SurvivalConfigurator({ onClose }: SurvivalConfiguratorProps) {
 
           <div style={{ padding: 'var(--space-4)', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)' }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
-              <ChartExportButton chartRef={survivalChartRef} filename={`dsm_survival_default_k${shape}_lambda${scale}`} />
+              <ChartExportButton chartRef={survivalChartRef} filename={{ chart: 'survival-default', params: [`k${shape}`, `lambda${scale}`], subject: activeSystem?.name }} />
             </div>
             <ChartExportContainer ref={survivalChartRef} style={{ height: 240 }}>
               <ResponsiveContainer width="100%" height="100%">

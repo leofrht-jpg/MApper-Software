@@ -78,6 +78,7 @@ import type {
   StockTargetData,
   YearResult,
 } from '../api/client'
+import { span } from '../utils/exportName'
 
 // Patch 4N — `parseCohortKey` and `groupKeyForDim` lifted into
 // `src/utils/dsmCohortColors.ts` so DSM Dashboard and Impact
@@ -1072,7 +1073,7 @@ export function DSMDashboard() {
                     <ChartExportButton
                       chartRef={stockChartRef}
                       legendRef={stockLegendRef}
-                      filename={`stock_composition_${yearList[0] ?? ''}-${yearList[yearList.length - 1] ?? ''}`}
+                      filename={{ chart: 'dsm-stock', params: [span(yearList[0], yearList[yearList.length - 1])], subject: activeSubsystem?.name ?? activeSystem?.name }}
                     />
                   </div>
                 }
@@ -1173,7 +1174,7 @@ export function DSMDashboard() {
                     <ChartExportButton
                       chartRef={ageChartRef}
                       legendRef={ageLegendRef}
-                      filename={`age_distribution_${selectedYear ?? ''}`}
+                      filename={{ chart: 'dsm-ages', params: [selectedYear], subject: activeSubsystem?.name ?? activeSystem?.name }}
                     />
                   }
                 />
@@ -1281,7 +1282,7 @@ export function DSMDashboard() {
                     <ChartExportButton
                       chartRef={outflowChartRef}
                       legendRef={outflowLegendRef}
-                      filename={`flows_${yearList[0] ?? ''}-${yearList[yearList.length - 1] ?? ''}`}
+                      filename={{ chart: 'dsm-flows', params: [span(yearList[0], yearList[yearList.length - 1])], subject: activeSubsystem?.name ?? activeSystem?.name }}
                     />
                   }
                 />

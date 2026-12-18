@@ -10,6 +10,8 @@
 import { jsPDF } from 'jspdf'
 import { svg2pdf } from 'svg2pdf.js'
 import { downloadBlob } from '../../utils/download'
+import { browserExportName } from '../../utils/browserExportName'
+import { slug } from '../../utils/exportName'
 
 export type ExportFormat = 'svg' | 'pdf' | 'png' | 'jpeg'
 export type BgOption = 'dark' | 'light' | 'transparent'
@@ -53,22 +55,44 @@ const INK_SOURCE_VARS = ['--text-primary', '--text-secondary', '--text-tertiary'
 const GRID_SOURCE_HEX = [DARK_BORDER_SUBTLE, DARK_BORDER_DEFAULT, '#30363d']
 const GRID_SOURCE_VARS = ['--border-subtle', '--border-default']
 
-function sanitizeFilename(s: string): string {
-  return s
-    .replace(/[^a-zA-Z0-9_\-.]/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toLowerCase()
+/**
+ * A chart's file name, as data: the chart id, its parameters and its subject.
+ * Built into `FIG-<chart>_<params>_[chart|legend]_<Subject>_<time>[@Nx].<ext>`
+ * by the shared rule (`utils/exportName.ts`), at the moment of export so the
+ * timestamp is the click.
+ */
+export interface ChartName {
+  /** Kebab-case chart id: `mc-histogram`, `dsm-stock`. Becomes `FIG-<chart>`. */
+  chart: string
+  /** Method label, year or span, scope, as the chart has them. Empty ones are skipped. */
+  params?: unknown[]
+  /** The archetype, system or subsystem the chart is about. */
+  subject?: unknown
+  /** Other subjects shown in the same chart: `+N`. */
+  extra?: number
 }
 
-export function buildFilename(base: string, ext: ExportFormat, scale?: RasterScale, mode?: ExportMode): string {
-  const safe = sanitizeFilename(base || 'chart')
+/** What a parent knows about a chart's file: its subject and parameters. */
+export type ChartSubject = Omit<ChartName, 'chart'>
+
+/** A {@link ChartName} from a chart id, the parent's subject, and the chart's own parameters. */
+export function chartName(chart: string, base?: ChartSubject | null, ...params: unknown[]): ChartName {
+  return { ...(base ?? {}), chart, params: [...(base?.params ?? []), ...params] }
+}
+
+export function buildFilename(name: ChartName, ext: ExportFormat, scale?: RasterScale, mode?: ExportMode): string {
   const isRaster = ext === 'png' || ext === 'jpeg'
-  const scaleSuffix = isRaster && scale ? `@${scale}x` : ''
-  // mode discriminator. `combined` (or undefined) → no suffix to preserve
-  // back-compat with existing filenames.
-  const modeSuffix = mode === 'chart' ? '_chart' : mode === 'legend' ? '_legend' : ''
-  return `mapper_${safe}${modeSuffix}${scaleSuffix}.${ext === 'jpeg' ? 'jpg' : ext}`
+  // A split export says which half it is; `combined` (or none) adds nothing.
+  const modeParam = mode === 'chart' || mode === 'legend' ? mode : null
+  return browserExportName({
+    kind: `FIG-${slug(name.chart, 'chart')}`,
+    params: [...(name.params ?? []), modeParam],
+    subject: name.subject,
+    extra: name.extra,
+    fallback: 'MApper',
+    ext: ext === 'jpeg' ? 'jpg' : ext,
+    suffix: isRaster && scale ? `@${scale}x` : '',
+  })
 }
 
 function replaceColors(svg: string, mapping: Record<string, string>): string {
@@ -667,7 +691,7 @@ function buildCombinedSvg(
 
 export async function exportLegend(
   legend: HTMLElement,
-  filenameBase: string,
+  filenameBase: ChartName,
   format: ExportFormat,
   bg: BgOption,
   scale: RasterScale = 2,
@@ -688,7 +712,7 @@ export async function exportLegend(
 export async function exportChartWithLegend(
   container: HTMLElement,
   legend: HTMLElement,
-  filenameBase: string,
+  filenameBase: ChartName,
   format: ExportFormat,
   bg: BgOption,
   scale: RasterScale = 2,
@@ -734,7 +758,7 @@ export const NO_VECTOR_MESSAGE =
  */
 export async function exportContainerAsRaster(
   container: HTMLElement,
-  filenameBase: string,
+  filenameBase: ChartName,
   format: ExportFormat,
   bg: BgOption,
   scale: RasterScale = 2,
@@ -772,7 +796,7 @@ export async function exportContainerAsRaster(
 
 export async function exportChart(
   container: HTMLElement,
-  filenameBase: string,
+  filenameBase: ChartName,
   format: ExportFormat,
   bg: BgOption,
   scale: RasterScale = 2,

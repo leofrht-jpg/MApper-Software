@@ -9,8 +9,8 @@
 """A server-side save never replaces a same-named file in ~/Downloads.
 
 The AESA export in the packaged app wrote over an earlier export of the same
-name. Now the second gets " (1)", the third " (2)", before the extension; the
-Logs save keeps its day-stamped name (overwrite=True).
+name. Now the second gets " (1)", the third " (2)", before the extension. The
+Logs save does the same: it used to overwrite a same-day save.
 """
 from __future__ import annotations
 
@@ -53,11 +53,25 @@ def test_a_gap_is_not_refilled_over_a_later_number(downloads):
     assert unused_name(downloads / "a.xlsx").name == "a (2).xlsx"
 
 
-def test_overwrite_keeps_the_name(downloads, tmp_path):
-    save_to_downloads(b"old", "mapper_logs_2026-10-24.txt", fallback_dir=tmp_path, overwrite=True)
-    p = save_to_downloads(b"new", "mapper_logs_2026-10-24.txt", fallback_dir=tmp_path, overwrite=True)
-    assert p.name == "mapper_logs_2026-10-24.txt"
-    assert p.read_bytes() == b"new"
+def test_a_second_logs_save_keeps_the_first(downloads, tmp_path, monkeypatch):
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from mapper.api import system as sys_api
+    from mapper.main import app
+
+    log = tmp_path / "mapper.log"
+    log.write_bytes(b"first\n")
+    monkeypatch.setattr(sys_api, "LOG_FILE", log)
+    c = TestClient(app)
+    a = Path(c.post("/api/system/logs/save").json()["path"])
+    log.write_bytes(b"second\n")
+    b = Path(c.post("/api/system/logs/save").json()["path"])
+    assert re.fullmatch(r"Logs_MApper_\d{8}-\d{4}\.txt", a.name)
+    assert a.read_bytes() == b"first\n", "the first save was replaced"
+    assert b.read_bytes() == b"second\n"
+    assert a != b
 
 
 def test_the_aesa_save_route_numbers_a_repeat_and_returns_the_final_name(downloads, monkeypatch):

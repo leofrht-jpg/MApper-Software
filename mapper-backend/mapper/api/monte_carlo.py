@@ -892,6 +892,31 @@ def _pairwise_differences(items: list[dict], method_tuples: list[tuple]) -> list
 #: name takes the ``system`` slot and there are never subsystems.
 MC_DOMAIN = "MC"
 
+
+def mc_export_name(
+    subject: str,
+    *,
+    n_iterations: int,
+    n_methods: int,
+    scope: str | None = None,
+    case: str | None = None,
+    paired: bool = False,
+    extra: int = 0,
+) -> str:
+    """``MC_<N>it_<M>m[_<scope>][_<case>][_paired]_<Subject>[+N]_<time>.xlsx``."""
+    from mapper.core import export_names as en
+
+    return en.export_name(
+        MC_DOMAIN, subject, extra=extra, ext="xlsx", fallback="archetype",
+        params=[
+            f"{n_iterations}it" if n_iterations else None,
+            en.method_count(n_methods),
+            None if scope in (None, "", "all") else scope,
+            None if case in (None, "", "Base") else case,
+            "paired" if paired else None,
+        ],
+    )
+
 #: Repeated in the Summary because a distribution read without it is
 #: over-confident: roughly 12% of ecoinvent's non-production exchanges carry no
 #: uncertainty distribution and are sampled as fixed.
@@ -1177,12 +1202,15 @@ def _build_monte_carlo_workbook(
 
 @router.post("/lca/monte-carlo/export")
 async def post_monte_carlo_export(body: MonteCarloExportRequest) -> Any:
-    from mapper.api.bom import build_export_filename
     from mapper.api.cohort_export import excel_response
 
     wb = _build_monte_carlo_workbook(body.result, body.coverage)
-    # Single-product: the archetype takes the system slot, never a subsystem.
-    filename = build_export_filename(body.result.archetype_name, [], MC_DOMAIN)
+    r = body.result
+    filename = mc_export_name(
+        r.archetype_name, n_iterations=r.n_iterations,
+        n_methods=len({tuple(d.method) for d in r.distributions}),
+        scope=r.scope, case=r.parameter_scenario,
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -1325,13 +1353,19 @@ def _build_monte_carlo_multi_workbook(result: MonteCarloMultiResult) -> "Workboo
 
 @router.post("/lca/monte-carlo/multi/export")
 async def post_monte_carlo_multi_export(body: MonteCarloMultiExportRequest) -> Any:
-    from mapper.api.bom import build_export_filename
     from mapper.api.cohort_export import excel_response
 
     wb = _build_monte_carlo_multi_workbook(body.result)
-    names = [i.archetype_name for i in body.result.items]
-    head = names[0] if names else "comparison"
-    filename = build_export_filename(head, names[1:], MC_DOMAIN)
+    r = body.result
+    names = [i.archetype_name for i in r.items]
+    # The other ITEMS are counted as "+N": they are archetypes, never
+    # subsystems (the old name said "+3_subsystems").
+    filename = mc_export_name(
+        names[0] if names else "", n_iterations=r.n_iterations,
+        n_methods=len({tuple(d.method) for i in r.items for d in i.distributions}),
+        scope=r.scope, case=r.parameter_scenario, paired=True,
+        extra=max(0, len(names) - 1),
+    )
     return excel_response(wb, filename, kind="data")
 
 

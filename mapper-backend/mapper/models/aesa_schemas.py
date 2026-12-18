@@ -876,6 +876,9 @@ class AESAExportRequest(BaseModel):
     #: system: a single-product run passes its archetype name. Ignored when
     #: ``config.mfa_system_id`` names an existing system.
     source_name: str | None = None
+    # Which button produced the export: the indicators shown ("visible") or
+    # every computed one ("all"). Only names the file.
+    selection: Literal["visible", "all"] | None = None
 
 
 class AESAExportSaveResponse(BaseModel):

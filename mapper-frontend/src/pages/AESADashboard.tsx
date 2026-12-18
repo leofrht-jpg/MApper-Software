@@ -8,7 +8,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { buildExportFilename } from '../utils/exportFilename'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, Download, Save, Activity, BarChart3, GitCompare, Info, List, Radar as RadarIcon } from 'lucide-react'
 import { Button } from '../components/ui/Button'
@@ -342,6 +341,8 @@ export function AESADashboard() {
   const spExportName = useSingleProductImpactStore(
     (s) => s.staticResult?.archetype_name ?? s.projectedRuns[0]?.result.archetype_name ?? null,
   )
+  // The file-name subject of the workbook and of every chart on this page.
+  const aesaSubject = source === 'single_product' ? (spExportName ?? 'single-product') : (activeSystem?.name ?? 'system')
 
   const handleExport = async () => {
     if (!result) return
@@ -367,8 +368,7 @@ export function AESADashboard() {
         } : null
       )
       if (!cfg) throw new Error('No AESA configuration to export. Create or load one first.')
-      const name = source === 'single_product' ? (spExportName ?? 'single-product') : (activeSystem?.name ?? 'system')
-      const sysName = name.replace(/[^\w.-]+/g, '_')
+      const name = aesaSubject
       // Patch 4T — by default the export honours the active display
       // filter (mirrors what the user sees on screen). The "Export
       // all computed indicators" override sets `exportAllIndicators`
@@ -377,7 +377,7 @@ export function AESADashboard() {
       // list narrows server-bound payload to the visible indicators.
       const filterIds = exportAllIndicators.current ? null : effectiveDisplayed
       exportAllIndicators.current = false
-      const { path } = await exportAESA(cfg, result, buildExportFilename(sysName, [], 'AESA'), filterIds, name)
+      const { path } = await exportAESA(cfg, result, filterIds, name)
       if (path) {
         setExportNote({ kind: 'saved', text: path })
         window.setTimeout(() => setExportNote((c) => (c?.text === path ? null : c)), 8000)
@@ -770,12 +770,13 @@ export function AESADashboard() {
                       gaps={(result?.coverage_gaps ?? []).filter((g) => filteredResult.results.some((r) => r.pb_id === g.pb_id))}
                       testId="aesa-coverage-note"
                     />
-                    {view === 'radar'    && <RadarView results={filteredResult.results} coverageGaps={result?.coverage_gaps} basis={result} year={year} onYearChange={setYear} />}
-                    {view === 'timeline' && <TimelineView results={filteredResult.results} carbonBudget={draft?.carbon_budget ?? null} sharing={draft?.sharing ?? null} coverageGaps={result?.coverage_gaps} />}
+                    {view === 'radar'    && <RadarView exportSubject={aesaSubject} results={filteredResult.results} coverageGaps={result?.coverage_gaps} basis={result} year={year} onYearChange={setYear} />}
+                    {view === 'timeline' && <TimelineView exportSubject={aesaSubject} results={filteredResult.results} carbonBudget={draft?.carbon_budget ?? null} sharing={draft?.sharing ?? null} coverageGaps={result?.coverage_gaps} />}
                     {view === 'detail'   && <DetailTable results={filteredResult.results} coverageGaps={result?.coverage_gaps} basis={result} cohortColor={detailCohortColor} />}
-                    {view === 'boxplot'  && <BoxPlotView result={filteredResult} year={year} onYearChange={setYear} />}
+                    {view === 'boxplot'  && <BoxPlotView exportSubject={aesaSubject} result={filteredResult} year={year} onYearChange={setYear} />}
                     {view === 'cases'    && year !== null && result && (
                       <CaseComparisonView
+                        exportSubject={aesaSubject}
                         base={casesView.base.filter((r) => effectiveDisplayed.includes(r.pb_id))}
                         cases={casesView.series}
                         year={year}

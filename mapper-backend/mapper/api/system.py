@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,10 +17,16 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from mapper.core import export_names as en
 from mapper.core.log_config import LOG_FILE, read_log_lines
 
 
 router = APIRouter(prefix="/system", tags=["system"])
+
+
+def _logs_name() -> str:
+    """``Logs_MApper_<YYYYMMDD-HHMM>.txt`` (the log is the app's, not a project's)."""
+    return en.export_name("Logs", "MApper", ext="txt")
 
 _GRID_INTENSITY_PATH = Path(__file__).parent.parent / "data" / "grid_intensity.json"
 _grid_cache: dict[str, Any] | None = None
@@ -103,14 +108,13 @@ async def save_logs() -> LogSaveResponse:
     """
     if not LOG_FILE.is_file():
         raise HTTPException(status_code=404, detail="Log file does not exist yet.")
-    stamp = datetime.now().strftime("%Y-%m-%d")
     try:
         data = LOG_FILE.read_bytes()
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Could not read {LOG_FILE}: {e}") from e
-    target = save_to_downloads(
-        data, f"mapper_logs_{stamp}.txt", fallback_dir=LOG_FILE.parent, overwrite=True,
-    )
+    # Timestamped to the minute, and never overwrites: a second save the same
+    # day used to replace the first.
+    target = save_to_downloads(data, _logs_name(), fallback_dir=LOG_FILE.parent)
     return LogSaveResponse(path=str(target), bytes=len(data))
 
 
@@ -131,24 +135,21 @@ def unused_name(target: Path) -> Path:
 
 
 def save_to_downloads(
-    data: bytes, filename: str, *, fallback_dir: Path, overwrite: bool = False,
+    data: bytes, filename: str, *, fallback_dir: Path,
 ) -> Path:
     """Write ``data`` to ~/Downloads (else ``fallback_dir``) and return the path.
 
     The server-side save used by Settings › Logs and the AESA export in the
     packaged app (every other export uses a blob download, which works there
     too). An existing file of that name is kept and the new one gets
-    " (1)", " (2)" … before the extension, unless ``overwrite`` (the Logs save,
-    whose name is already the day's stamp). The returned path is the name
+    " (1)", " (2)" … before the extension. The returned path is the name
     actually written, which is what the UI shows. A write failure is raised as
     a 500 naming the path, never swallowed: a read-only or full disk must say so.
     """
     downloads = Path.home() / "Downloads"
     target_dir = downloads if downloads.is_dir() else fallback_dir
     target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / filename
-    if not overwrite:
-        target = unused_name(target)
+    target = unused_name(target_dir / filename)
     try:
         target.write_bytes(data)
     except OSError as e:
@@ -274,9 +275,8 @@ async def open_external_link(body: OpenExternalRequest) -> dict:
 async def export_logs() -> FileResponse:
     if not LOG_FILE.is_file():
         raise HTTPException(status_code=404, detail="Log file does not exist yet.")
-    stamp = datetime.now().strftime("%Y-%m-%d")
     return FileResponse(
         path=LOG_FILE,
         media_type="text/plain",
-        filename=f"mapper_logs_{stamp}.txt",
+        filename=_logs_name(),
     )

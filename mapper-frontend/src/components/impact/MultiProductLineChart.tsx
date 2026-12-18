@@ -37,6 +37,7 @@ import { ChartExportContainer } from '../charts/ChartExportContainer'
 import { NumberFormatControl } from '../charts/NumberFormatControl'
 import { useNumberFormatter } from '../charts/numberFormat'
 import { TOOLTIP_CONTENT_STYLE } from '../charts/tooltipStyle'
+import { chartName, type ChartSubject } from '../charts/chartExport'
 
 export interface VintageCoord {
   label: string
@@ -52,7 +53,7 @@ interface Props {
   /** Structured vintage coords keyed by item_id ("{database}|{code}"). */
   vintageCoords: Record<string, VintageCoord>
   selectedMethodKey: string | null
-  filenameBase: string
+  filenameBase: ChartSubject
   /** Shared activity caption (e.g. "electricity, low voltage · DK · kWh"). */
   subtitle?: string
 }
@@ -203,7 +204,7 @@ export function MultiProductLineChart({
         )}
         <span style={{ flex: 1 }} />
         <NumberFormatControl settings={format.settings} onChange={format.setSettings} />
-        <ChartExportButton chartRef={chartRef} legendRef={legendRef} filename={`${filenameBase}_line`} />
+        <ChartExportButton chartRef={chartRef} legendRef={legendRef} filename={chartName('items-line', filenameBase)} />
       </div>
 
       {allHidden ? (

@@ -25,6 +25,7 @@ import { SCENARIO_PALETTE } from '../../utils/chartColors'
 
 type NumberFormatterAPI = ReturnType<typeof useNumberFormatter>
 import { tightStackedDomain } from './yAxisDomain'
+import { chartName, type ChartSubject } from './chartExport'
 
 const FACET_MAX = 6
 const ACCENT = 'var(--mod-plca)'
@@ -46,7 +47,7 @@ interface Props {
   format: NumberFormatterAPI
   cohortKeys: string[]
   cohortColorMap: Record<string, string>
-  filenameBase: string
+  filenameBase: ChartSubject
   /** Optional headline label (e.g. "LCI scenarios", "DSM scenarios",
    *  "Sensitivity cases"). Defaults to ``"scenarios"``. */
   axisLabel?: string
@@ -133,7 +134,6 @@ export function MultiScenarioImpactChart({
   const facetSet = visibleScenarios.slice(0, FACET_MAX)
   const facetsTruncated = visibleScenarios.length > FACET_MAX
 
-  const fileSuffix = view === 'facets' ? 'facets' : 'total'
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
@@ -164,7 +164,7 @@ export function MultiScenarioImpactChart({
               // The button degrades to chart-only when legendRef is
               // undefined.
               legendRef={view === 'total' ? legendRef : undefined}
-              filename={`${filenameBase}_${fileSuffix}`}
+              filename={chartName(view === 'facets' ? 'impact-facets' : 'impact-total', filenameBase)}
             />
           )}
         </div>
@@ -450,7 +450,7 @@ function FacetedView({
   // Patch 4AL+ — extras passed through to the expand modal so its
   // ExpandedCohortChart can render the full single-scenario
   // affordances (export with proper filename, format control).
-  filenameBase: string
+  filenameBase: ChartSubject
   formatApi: NumberFormatterAPI
 }) {
   const N = scenarios.length
@@ -618,7 +618,7 @@ function FacetedView({
               format={formatApi}
               detailYear={detailYear}
               yMaxOverride={expandedAutoFit ? undefined : expandedYMax}
-              exportFilename={`${filenameBase}_facet_${expanded.label.replace(/[^A-Za-z0-9._-]+/g, '_')}`}
+              exportFilename={chartName('impact-facet', filenameBase, expanded.label)}
               extraHeader={
                 <label
                   data-testid="facet-expand-autofit"

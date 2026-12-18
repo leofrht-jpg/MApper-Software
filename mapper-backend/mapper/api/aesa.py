@@ -27,7 +27,6 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from mapper.api.bom import _sanitize_filename
 from mapper.api.impact import _TASKS as IMPACT_TASKS, _TASK_LOCK as IMPACT_LOCK
 from mapper.api.dsm import _current_project, _get_system
 from mapper.core import aesa_session_storage, aesa_storage, sharing_preset_storage
@@ -81,7 +80,7 @@ from mapper.models.aesa_schemas import (
 from mapper.models.bom_schemas import ImpactAssessmentResult
 
 
-from mapper.api.bom import build_export_filename
+from mapper.core import export_names as en
 from mapper.api.cohort_export import excel_response, strip_cohort_prefix
 
 
@@ -824,7 +823,7 @@ async def put_downscaling_chain(preset_id: str, chain: DownscalingChain) -> Shar
 
 
 def _config_filename(name: str) -> str:
-    return build_export_filename(name or "AESA", [], "AESACFG")
+    return en.export_name("AESA-config", name, ext="xlsx", fallback="AESA")
 
 
 # GET /config/template was removed once the export stopped requiring a saved
@@ -925,7 +924,7 @@ def _aesa_export_workbook(body: AESAExportRequest) -> tuple["Workbook", str]:
     single-product export a 404.
     """
     config = body.config
-    from mapper.api.bom import build_export_filename, contributing_subsystem_names
+    from mapper.api.bom import contributing_subsystem_names
 
     sys_def = None
     if config.mfa_system_id:
@@ -947,7 +946,13 @@ def _aesa_export_workbook(body: AESAExportRequest) -> tuple["Workbook", str]:
             (ck for sr in body.result.results for ck in sr.impact_by_cohort),
             config.mfa_system_id, _current_project(),
         )
-    return wb, build_export_filename(name, sub_names, "AESA")
+    years = [y.year for y in body.result.summary_by_year] or [
+        sr.year for sr in body.result.results
+    ]
+    return wb, en.export_name(
+        "AESA", name, extra_subs=len(sub_names), ext="xlsx", fallback="single-product",
+        params=[body.selection, en.year_span(years)],
+    )
 
 
 @router.post("/export")

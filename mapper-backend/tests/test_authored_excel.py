@@ -166,7 +166,7 @@ def test_the_template_downloads_and_is_a_valid_workbook(client):
     r = client.get("/api/authored-databases/excel/template")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith(XLSX)
-    assert "mapper_authored_database_template.xlsx" in r.headers["content-disposition"]
+    assert 'filename="TPL-Authored_MApper.xlsx"' in r.headers["content-disposition"]
     wb = load_workbook(io.BytesIO(r.content))
     assert wb.sheetnames == ["Read me", "Database", "Activities", "Exchanges", "Lists"]
 

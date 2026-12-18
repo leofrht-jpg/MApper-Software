@@ -22,6 +22,8 @@ import { CollapsibleCard } from '../ui/CollapsibleCard'
 import { useImpactStore } from '../../stores/impactStore'
 import { useDSMStore } from '../../stores/dsmStore'
 import { exportImpact, type ImpactCompareMethodResult } from '../../api/client'
+import { methodShort } from '../../utils/exportName'
+import type { ChartName } from '../charts/chartExport'
 
 const fmt = (n: number) => {
   if (n === 0) return '0'
@@ -177,25 +179,8 @@ function ComparisonPanelImpl() {
     if (!staticResult || !projectedForExport || !activeSystem) return
     setIsExporting(true)
     try {
-      const sysName = activeSystem.name.replace(/[^\w.-]+/g, '_') || 'system'
-      // When Comparison runs against a tab-bar-selected DSM scenario,
-      // embed the scenario in the filename so re-exports across tabs
-      // produce distinct files. Per-tab; the user re-clicks to export
-      // each scenario.
-      const activeDsmIdForName = isMultiDsmBoth
-        ? activeStaticDsmScenario
-        : (isPairedProjected && isMultiDsmStatic
-          ? (pairedScenarioRuns[activePairedScenario ?? '']?.dsmScenarioId ?? null)
-          : null)
-      const dsmTag = activeDsmIdForName
-        ? `_${dsmScenarioLabelFor(activeDsmIdForName).replace(/[^\w.-]+/g, '_')}`
-        : ''
-      // Multi-LCI: tag the file with the chosen LCI scenario too.
-      const lciTag = selectedLciLabel ? `_${selectedLciLabel.replace(/[^\w.-]+/g, '_')}` : ''
-      await exportImpact(
-        { result: projectedForExport, compare_result: staticResult },
-        `${sysName}_comparison${dsmTag}${lciTag}_impact.xlsx`,
-      )
+      // The backend names the file: LCA-vs-pLCA_<IAM-SSP>_<span>_<Nm>_<system>_<time>.xlsx
+      await exportImpact({ result: projectedForExport, compare_result: staticResult })
     } catch (e) {
       console.error('Export failed', e)
     } finally {
@@ -507,7 +492,7 @@ function ComparisonPanelImpl() {
         title={`Impact per year: Static vs ${selectedLciLabel ?? 'Projected'}`}
         subtitle={current.unit}
         chartRef={overlayRef}
-        exportFilename={`impact_overlay_${current.method.join('_')}${selectedLciLabel ? `_${selectedLciLabel.replace(/[^\w.-]+/g, '_')}` : ''}`}
+        exportFilename={{ chart: 'compare-overlay', subject: activeSystem?.name, params: [methodShort(current.method), selectedLciLabel] }}
         extra={<NumberFormatControl settings={overlayFormat.settings} onChange={overlayFormat.setSettings} />}
       >
         <ResponsiveContainer width="100%" height={280}>
@@ -528,7 +513,7 @@ function ComparisonPanelImpl() {
         title={`Δ per year (${selectedLciLabel ?? 'Projected'} − Static)`}
         subtitle={`${current.unit} · green is improvement, red is worse`}
         chartRef={deltaRef}
-        exportFilename={`impact_delta_${current.method.join('_')}${selectedLciLabel ? `_${selectedLciLabel.replace(/[^\w.-]+/g, '_')}` : ''}`}
+        exportFilename={{ chart: 'compare-delta', subject: activeSystem?.name, params: [methodShort(current.method), selectedLciLabel] }}
         extra={<NumberFormatControl settings={deltaFormat.settings} onChange={deltaFormat.setSettings} />}
       >
         <ResponsiveContainer width="100%" height={240}>
@@ -552,7 +537,7 @@ function ComparisonPanelImpl() {
         title="Δ % per year"
         subtitle="((projected − static) / |static|) × 100"
         chartRef={deltaPctRef}
-        exportFilename={`impact_delta_pct_${current.method.join('_')}`}
+        exportFilename={{ chart: 'compare-delta-pct', subject: activeSystem?.name, params: [methodShort(current.method), selectedLciLabel] }}
       >
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={current.points} margin={{ top: 12, right: 18, left: 8, bottom: 8 }}>
@@ -594,7 +579,7 @@ function ChartCard({ title, subtitle, children, chartRef, exportFilename, extra 
   subtitle?: string
   children: React.ReactNode
   chartRef?: RefObject<HTMLDivElement | null>
-  exportFilename?: string
+  exportFilename?: ChartName
   extra?: React.ReactNode
 }) {
   return (

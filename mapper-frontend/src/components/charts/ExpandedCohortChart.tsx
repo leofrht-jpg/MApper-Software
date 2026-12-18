@@ -19,6 +19,7 @@ import { type useNumberFormatter } from './numberFormat'
 import { StackedTotalTooltip } from './StackedTotalTooltip'
 import { tightStackedDomain } from './yAxisDomain'
 import { cohortDisplayString } from '../../utils/dsmCohortColors'
+import type { ChartName } from './chartExport'
 
 // Patch 4AL+ — full-affordance render of a single cohort-stacked
 // scenario for the <ChartExpandModal>. Mirrors the single-scenario
@@ -60,7 +61,7 @@ export interface ExpandedCohortChartProps {
    *  grid's shared scale. Undefined → Recharts auto-fit. */
   yMaxOverride?: number
   /** Filename base for the export action (no extension). */
-  exportFilename: string
+  exportFilename: ChartName
   /** Optional extra header content rendered before the format + export
    *  controls (e.g. the auto-fit Y-axis toggle from the parent). */
   extraHeader?: React.ReactNode

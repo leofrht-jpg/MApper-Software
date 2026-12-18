@@ -36,7 +36,6 @@ from mapper.api.dsm import (
     _get_system,
     _proj_results,
     _proj_systems,
-    _sanitize_filename,
 )
 from mapper.api.parameters import _table_for, get_parameter_set
 from mapper.core import dsm_storage
@@ -98,8 +97,8 @@ def _reconcile_project_from_header(
         bw2data.projects.set_current(x_mapper_project)
 
 
-from mapper.api.cohort_export import excel_response_from_bytes
-from mapper.api.bom import build_template_filename
+from mapper.api.cohort_export import download_response, excel_response_from_bytes
+from mapper.core import export_names as en
 
 
 router = APIRouter(
@@ -451,12 +450,9 @@ async def template_subsystem_stock(system_id: str, subsystem_id: str) -> Respons
     if sub is None:
         raise HTTPException(status_code=404, detail="Subsystem not found")
     csv_text = dependent_stock_template_csv(sub.dimensions)
-    # Static, human-readable filename — no UUID / system_id / timestamp.
-    fname = build_template_filename(sub.name, "initial_stock", fallback="subsystem")
-    return Response(
-        content=csv_text,
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    # CSV content, so a .csv name (it was named .xlsx, which Excel refused).
+    return download_response(
+        csv_text, en.template_name("initial-stock", sub.name, "csv"), media_type="text/csv",
     )
 
 
@@ -556,9 +552,9 @@ async def template_manual_inflows(system_id: str, subsystem_id: str) -> Response
     sub = _require_dependent(system_id, subsystem_id)
     years = _get_system(system_id).time_horizon.years
     csv_text = inflow_template_csv(sub.dimensions, years)
-    fname = build_template_filename(sub.name, "manual_inflows", suffix="csv", fallback="subsystem")
-    return Response(content=csv_text, media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+    return download_response(
+        csv_text, en.template_name("manual-inflows", sub.name, "csv"), media_type="text/csv",
+    )
 
 
 @router.post("/systems/{system_id}/subsystems/{subsystem_id}/manual-outflows/template")
@@ -566,9 +562,9 @@ async def template_manual_outflows(system_id: str, subsystem_id: str) -> Respons
     sub = _require_dependent(system_id, subsystem_id)
     years = _get_system(system_id).time_horizon.years
     csv_text = outflow_template_csv(sub.dimensions, years)
-    fname = build_template_filename(sub.name, "manual_outflows", suffix="csv", fallback="subsystem")
-    return Response(content=csv_text, media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+    return download_response(
+        csv_text, en.template_name("manual-outflows", sub.name, "csv"), media_type="text/csv",
+    )
 
 
 @router.delete("/systems/{system_id}/subsystems/{subsystem_id}/manual-inflows")
@@ -717,7 +713,7 @@ async def dependency_rules_template(system_id: str, subsystem_id: str) -> Respon
     data = _dep_rules_workbook(sub, primary.dimensions)
     return excel_response_from_bytes(
         data,
-        build_template_filename(sub.name, "dependency_rules", fallback="subsystem"),
+        en.template_name("dependency-rules", sub.name, "xlsx"),
         kind="round_trip",
     )
 
@@ -911,10 +907,9 @@ async def cohort_mapping_template(system_id: str, subsystem_id: str) -> Response
 
     archetype_names = sorted(a.name for a in _proj_archetypes().values())
     data = _cohort_mapping_workbook(sub, archetype_names)
-    # Filename: cohort_mapping_<subsystem_name>_template.xlsx — spaces→_, lowered.
     return excel_response_from_bytes(
         data,
-        build_template_filename(sub.name, "cohort_mappings", fallback="subsystem"),
+        en.template_name("cohort-mappings", sub.name, "xlsx"),
         kind="round_trip",
     )
 
@@ -1409,7 +1404,6 @@ async def export_subsystem_results(
     from mapper.api.bom import (
         _proj_archetypes,
         _proj_cohort_mappings,
-        build_export_filename,
     )
     from mapper.api.dsm import _get_or_create_state, _materialized
 
@@ -1439,13 +1433,14 @@ async def export_subsystem_results(
         subsystem_result=sub_result,
         archetypes=archetypes,
     )
-    # Shared filename scheme, domain "DSM". Combined → primary is the subject
-    # with the subsystem appended; subsystem-only → the subsystem IS the subject
-    # (expressible via the existing helper: name + no subsystems).
-    if scope == "combined":
-        fname = build_export_filename(primary_def.name, [sub.name], "DSM")
-    else:
-        fname = build_export_filename(sub.name, [], "DSM")
+    # Combined: the primary is the subject, "+1sub"; subsystem only: the
+    # subsystem is the subject.
+    th = primary_def.time_horizon
+    fname = en.export_name(
+        "DSM", primary_def.name if scope == "combined" else sub.name,
+        extra_subs=1 if scope == "combined" else 0, ext="xlsx", fallback="system",
+        params=[en.span(th.start_year, th.end_year)],
+    )
 
     return excel_response_from_bytes(content, fname, kind="data")
 

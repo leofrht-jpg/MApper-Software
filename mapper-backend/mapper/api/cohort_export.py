@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass
 
 from mapper.core.dsm_lca_engine import SUBSYSTEM_KEY_SEP
+from mapper.core.export_names import content_disposition, with_demo
 from typing import Any, Literal
 
 from fastapi import Response
@@ -162,7 +163,7 @@ def excel_response(
     return Response(
         content=data,
         media_type=XLSX_MEDIA_TYPE,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition(filename)},
     )
 
 
@@ -184,8 +185,7 @@ def excel_bytes(
     if demo:
         if kind == "data":
             stamp_demo_warning(wb)
-        if not filename.startswith("DEMO_"):
-            filename = f"DEMO_{filename}"
+        filename = with_demo(filename, True)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue(), filename
@@ -209,8 +209,7 @@ def excel_response_from_bytes(
     demo = active_project_is_demo() if is_demo is None else is_demo
     if demo and kind == "round_trip":
         # See ExportKind: MApper reads this file back, so prefix only.
-        if not filename.startswith("DEMO_"):
-            filename = f"DEMO_{filename}"
+        filename = with_demo(filename, True)
     elif demo:
         try:
             from openpyxl import load_workbook
@@ -220,19 +219,36 @@ def excel_response_from_bytes(
             out = io.BytesIO()
             wb.save(out)
             data = out.getvalue()
-            if not filename.startswith("DEMO_"):
-                filename = f"DEMO_{filename}"
+            filename = with_demo(filename, True)
         except Exception:
             # A stamping failure must not cost the user their export; the
             # filename prefix still marks it.
             logger.warning("export: demo stamping failed", exc_info=True)
-            if not filename.startswith("DEMO_"):
-                filename = f"DEMO_{filename}"
+            filename = with_demo(filename, True)
 
     return Response(
         content=data,
         media_type=XLSX_MEDIA_TYPE,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition(filename)},
+    )
+
+
+def download_response(
+    content: bytes | str,
+    filename: str,
+    *,
+    media_type: str,
+    is_demo: bool | None = None,
+) -> Response:
+    """A non-Excel download (CSV, text) with the same header and ``DEMO_`` rule.
+
+    The content is left untouched: a CSV template is read back by MApper.
+    """
+    demo = active_project_is_demo() if is_demo is None else is_demo
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": content_disposition(with_demo(filename, demo))},
     )
 
 

@@ -8,7 +8,6 @@
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { buildExportFilename } from '../../utils/exportFilename'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -47,6 +46,7 @@ import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
+import { methodShort } from '../../utils/exportName'
 
 
 const fmtCount = (n: number) => {
@@ -286,7 +286,6 @@ function ProjectedImpactPanelImpl() {
           }
           await exportImpact(
             { multi_paired_result: envelope, year: selectedYear ?? null },
-            buildExportFilename(activeSystem.name, [], 'pLCA'),
           )
           return
         }
@@ -310,7 +309,6 @@ function ProjectedImpactPanelImpl() {
           }
           await exportImpact(
             { multi_dsm_result: envelope, year: selectedYear ?? null },
-            buildExportFilename(activeSystem.name, [], 'pLCA'),
           )
           return
         }
@@ -333,7 +331,6 @@ function ProjectedImpactPanelImpl() {
           }
           await exportImpact(
             { multi_param_result: envelope, year: selectedYear ?? null },
-            buildExportFilename(activeSystem.name, [], 'pLCA'),
           )
           return
         }
@@ -347,7 +344,6 @@ function ProjectedImpactPanelImpl() {
             multi_result: projectedMultiResult,
             year: selectedYear ?? null,
           },
-          buildExportFilename(activeSystem.name, [], 'pLCA'),
         )
       } else {
         await exportImpact(
@@ -356,7 +352,6 @@ function ProjectedImpactPanelImpl() {
             year: selectedYear ?? null,
             compare_result: staticResult ?? null,
           },
-          buildExportFilename(activeSystem.name, [], 'pLCA'),
         )
       }
     } catch (e) {
@@ -784,6 +779,11 @@ function ProjectedImpactPanelImpl() {
       </div>
     )
   }
+
+  // Chart file names carry the IAM and SSP of a single-scenario run.
+  const projScenarioTag = projectedResult?.meta.scenario
+    ? `${projectedResult.meta.scenario.iam.toUpperCase()} ${projectedResult.meta.scenario.ssp}`
+    : null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -1683,7 +1683,7 @@ function ProjectedImpactPanelImpl() {
                 format={summaryFormat}
                 cohortKeys={cohortStackKeys}
                 cohortColorMap={cohortColorMap}
-                filenameBase={`projected_impact_multi_paired_${selectedResult.method.join('_')}`}
+                filenameBase={{ subject: activeSystem?.name, params: [methodShort(selectedResult.method), 'paired'] }}
               />
             ) : multiDsmChartScenarios ? (
               <MultiScenarioImpactChart
@@ -1694,7 +1694,7 @@ function ProjectedImpactPanelImpl() {
                 format={summaryFormat}
                 cohortKeys={cohortStackKeys}
                 cohortColorMap={cohortColorMap}
-                filenameBase={`projected_impact_multi_dsm_${selectedResult.method.join('_')}`}
+                filenameBase={{ subject: activeSystem?.name, params: [methodShort(selectedResult.method), 'multi-dsm'] }}
               />
             ) : projectedMultiResult && projectedMultiResult.scenarios.length > 1 ? (
               <MultiScenarioImpactChart
@@ -1708,7 +1708,7 @@ function ProjectedImpactPanelImpl() {
                 format={summaryFormat}
                 cohortKeys={cohortStackKeys}
                 cohortColorMap={cohortColorMap}
-                filenameBase={`projected_impact_${selectedResult.method.join('_')}`}
+                filenameBase={{ subject: activeSystem?.name, params: [methodShort(selectedResult.method), projScenarioTag] }}
               />
             ) : (
               <>
@@ -1721,7 +1721,7 @@ function ProjectedImpactPanelImpl() {
                     <ChartExportButton
                       chartRef={projAreaRef}
                       legendRef={projLegendRef}
-                      filename={`projected_impact_by_cohort_${selectedResult.method.join('_')}`}
+                      filename={{ chart: 'projected-cohorts', subject: activeSystem?.name, params: [methodShort(selectedResult.method), projScenarioTag] }}
                     />
                   </div>
                 </div>
@@ -1882,7 +1882,7 @@ function ProjectedImpactPanelImpl() {
                   <NumberFormatControl settings={detailFormat.settings} onChange={detailFormat.setSettings} />
                   <ChartExportButton
                     chartRef={projMaterialBarsRef}
-                    filename={`projected_material_contribution_${detailYear ?? ''}_${selectedResult.method.join('_')}`}
+                    filename={{ chart: 'projected-material-contrib', subject: activeSystem?.name, params: [methodShort(selectedResult.method), projScenarioTag, detailYear] }}
                   />
                 </div>
               </div>

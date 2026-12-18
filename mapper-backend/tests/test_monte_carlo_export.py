@@ -10,6 +10,7 @@ the warning.
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -234,12 +235,12 @@ def test_ragged_sample_lengths_do_not_truncate_the_longest():
 # ── the shared helpers ────────────────────────────────────────────────────────
 
 
-def test_the_filename_uses_the_shared_scheme_with_an_MC_token():
-    from mapper.api.bom import build_export_filename
+def test_the_filename_names_the_iterations_and_methods():
+    from mapper.api.monte_carlo import mc_export_name
 
     assert MC_DOMAIN == "MC"
-    # Single-product: the archetype takes the system slot, never a subsystem.
-    assert build_export_filename("A - Circular EV", [], MC_DOMAIN) == "A_-_Circular_EV_MC.xlsx"
+    name = mc_export_name("A - Circular EV", n_iterations=1000, n_methods=25)
+    assert re.fullmatch(r"MC_1000it_25m_A-Circular-EV_\d{8}-\d{4}\.xlsx", name)
 
 
 def test_the_route_returns_a_workbook_through_excel_response():
@@ -249,7 +250,8 @@ def test_the_route_returns_a_workbook_through_excel_response():
     )
     assert r.status_code == 200
     assert "spreadsheetml" in r.headers["content-type"]
-    assert "A_-_Circular_EV_MC.xlsx" in r.headers["content-disposition"]
+    assert re.search(r'filename="MC_\d+it_\d+m_A-Circular-EV_\d{8}-\d{4}\.xlsx"',
+                     r.headers["content-disposition"])
     wb = load_workbook(io.BytesIO(r.content))
     assert "Summary" in wb.sheetnames
 

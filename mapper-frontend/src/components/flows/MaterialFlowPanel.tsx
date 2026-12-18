@@ -874,7 +874,7 @@ export function MaterialFlowPanel({ scopeSubsystemId, scopeSubsystemName }: Mate
                 <NumberFormatControl settings={areaFormat.settings} onChange={areaFormat.setSettings} />
                 <ChartExportButton
                   chartRef={areaChartRef}
-                  filename={`mfa_${scope}_${groupBy}_${selectedUnit ?? 'mixed'}`}
+                  filename={{ chart: 'mfa', params: [scope, groupBy, selectedUnit ?? 'mixed'], subject: scopeSubsystemName ?? activeSystem?.name }}
                 />
               </div>
             </div>
@@ -949,7 +949,7 @@ export function MaterialFlowPanel({ scopeSubsystemId, scopeSubsystemName }: Mate
                   <NumberFormatControl settings={detailFormat.settings} onChange={detailFormat.setSettings} />
                   <ChartExportButton
                     chartRef={barChartRef}
-                    filename={`mfa_top${topN}_${groupBy}_${detailYear}_${selectedUnit ?? 'mixed'}`}
+                    filename={{ chart: `mfa-top${topN}`, params: [groupBy, detailYear, selectedUnit ?? 'mixed'], subject: scopeSubsystemName ?? activeSystem?.name }}
                   />
                 </div>
               </div>

@@ -13,6 +13,7 @@ import { type ContributionItem } from '../../api/client'
 import { ChartExportButton } from './ChartExportButton'
 import { ChartExportContainer } from './ChartExportContainer'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from './tooltipStyle'
+import type { ChartName } from './chartExport'
 
 const CHART_COLORS = [
   'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)',
@@ -24,7 +25,7 @@ interface Props {
   restAmount: number
   restPercentage: number
   unit: string
-  exportFilename?: string
+  exportFilename?: ChartName
 }
 
 // Recharts Treemap requires inline colors via content prop

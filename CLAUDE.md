@@ -103,6 +103,48 @@ an anchor, that a backend failure propagates, and every visible outcome
 grants clipboard access on a user gesture, and whether the real build reaches
 port 8765. Those two need the installed app.
 
+### Export file names: one pattern, one helper per side
+
+    [DEMO_]<Kind>_<params>_<Subject>_<YYYYMMDD-HHMM>.<ext>
+
+- `_` only between fields, `-` between words inside a field. Several subjects:
+  `First+N`; subsystems: `+Nsub`. Never a list of names.
+- ASCII only (`–` and curly quotes become `-`, `ł` becomes `l`, CJK is dropped),
+  at most 40 characters a field and 120 for the whole name. Only the subject
+  is shortened to fit.
+- Local time on every export, round-trip files included; blank templates
+  (`TPL-<artifact>_<Subject>.<ext>`) have none.
+- The backend names every file it produces (`mapper/core/export_names.py`) and
+  sends `filename=` plus RFC 5987 `filename*=` through `excel_response` /
+  `download_response`; the frontend reads it with `serverFilename` and never
+  builds a second name. Only files made in the browser (charts, the CSV
+  selection, slot data, renamed biosphere flows) are named there, with
+  `browserExportName` (`utils/browserExportName.ts`), which adds `DEMO_`.
+- Both helpers are checked against one fixture,
+  `mapper-backend/tests/fixtures/export_names.json`. Change a rule in both
+  and in the fixture, or one side's test fails. Sweeps on both sides fail on a
+  file name written by hand.
+
+| Kind | Export |
+|---|---|
+| `LCA` | Static LCA: LCA Calculator, single product Static, fleet Static |
+| `pLCA` | Prospective: single product Prospective, fleet Projected |
+| `LCA-vs-pLCA` | Static vs prospective in one file |
+| `Items` | Multi-item comparison |
+| `Contrib` / `Trajectory` | Contribution analysis, one year / multi-year |
+| `MC` | Monte Carlo, single or paired |
+| `DSM` / `Cohorts` / `MFA` | DSM results (incl. subsystem) / cohorts table / material flows |
+| `AESA` / `AESA-config` | AESA results / configuration |
+| `BOM` / `Params` / `Authored` / `Project` | Round-trip files |
+| `Activities` / `Bio-renamed` / `Slot` / `Logs` | Activity selection / renamed biosphere flows / scenario slot / logs |
+| `TPL-<artifact>` / `FIG-<chart>` | Blank templates / chart images |
+
+Examples: `MC_1000it_25m_V2-FH-77-kWh-1-vkm_20261218-1530.xlsx`,
+`DEMO_pLCA_REMIND-SSP2-NPi_2025-2050_25m_Car-Fleet+1sub_20261218-1530.xlsx`,
+`TPL-initial-stock_Fueling-Infrastructure.csv`.
+
+Exempt: `{dimension}_labels.csv`, whose name the upload reads back.
+
 ### Never use native window dialogs
 
 `window.confirm`, `window.prompt` and `window.alert` (and the bare `confirm(`,

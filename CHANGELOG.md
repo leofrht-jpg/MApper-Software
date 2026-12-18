@@ -15,6 +15,13 @@ at 0.3.1 and is kept from here on.
 ### Changed
 
 - pLCA Developer lists only databases premise can use as a base; the others are named in a note.
+- Every exported file now has a name of the same shape: what it is, its key settings, what it is about, and when it was exported, for example `MC_1000it_25m_V2-FH-77-kWh-1-vkm_20261218-1530.xlsx`. Names use plain letters and digits only, so they work on every system, and a second export no longer replaces or collides with the first. Monte Carlo names carry the iteration count; prospective names the IAM, SSP and years; material flows the scope and years. Files exported from the demo project start with `DEMO_` in every case.
+
+### Fixed
+
+- Exporting failed with a server error when an archetype, system or configuration name held a character such as an en dash, a curly quote or a letter like ł or č.
+- The subsystem initial-stock template is a CSV file and is now named `.csv` (it was named `.xlsx`, which Excel refused to open).
+- Saving the logs twice on the same day in the desktop app no longer replaces the first file.
 
 ## [0.5.3] — 2026-12-17
 

@@ -11,6 +11,7 @@ import { Download, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import type { DSMScenario } from '../../api/client'
 import { downloadBlob } from '../../utils/download'
+import { browserExportName } from '../../utils/browserExportName'
 
 export type SlotKey =
   | 'initial_stock'
@@ -210,7 +211,7 @@ export function SlotDataViewer({ scenario, baseScenario, slotKey, onClose }: Slo
           <Button
             variant="ghost"
             onClick={() => downloadSlotCSV(
-              `${scenario.name.replace(/\s+/g, '_')}__${slotKey}.csv`,
+              browserExportName({ kind: 'Slot', subject: scenario.name, params: [slotKey], fallback: 'scenario', ext: 'csv' }),
               flat.columns,
               flat.rows,
             )}

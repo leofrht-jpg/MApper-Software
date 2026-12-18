@@ -18,6 +18,8 @@ import { ChartExportContainer } from './ChartExportContainer'
 import { NumberFormatControl } from './NumberFormatControl'
 import { type useNumberFormatter } from './numberFormat'
 import { SCENARIO_PALETTE } from '../../utils/chartColors'
+import { chartName, type ChartSubject } from './chartExport'
+import { methodShortFromKey } from '../../utils/exportName'
 
 type NumberFormatterAPI = ReturnType<typeof useNumberFormatter>
 
@@ -30,7 +32,7 @@ interface Props {
   // (per Patch 4C scope).
   activeMethodKey: string
   format: NumberFormatterAPI
-  filenameBase: string
+  filenameBase: ChartSubject
   // Optional method-selector UI rendered next to the format control.
   methodSelector?: React.ReactNode
 }
@@ -129,7 +131,7 @@ export function ProjectedTimeSeriesChart({
           <ChartExportButton
             chartRef={chartRef}
             legendRef={legendRef}
-            filename={`single_product_projected_${filenameBase}`}
+            filename={chartName('projected', filenameBase, methodShortFromKey(activeMethodKey))}
           />
         </div>
       </div>

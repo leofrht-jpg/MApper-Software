@@ -30,11 +30,13 @@ interface Props {
    *  dashboard's "Selected year" card are ONE control: both write it. */
   year?: number | null
   onYearChange?: (year: number) => void
+  /** The system or single product, for the chart's file name. */
+  exportSubject?: string
 }
 
 const MAX_DISPLAY_SR = 3.0
 
-export function RadarView({ results, size = 480, coverageGaps, basis, year: yearProp, onYearChange }: Props) {
+export function RadarView({ results, size = 480, coverageGaps, basis, year: yearProp, onYearChange, exportSubject }: Props) {
   const years = useMemo(() => {
     const s = new Set<number>()
     for (const r of results) s.add(r.year)
@@ -108,7 +110,7 @@ export function RadarView({ results, size = 480, coverageGaps, basis, year: year
           onChange={srFormat.setSettings}
           notations={['fixed']}
         />
-        <ChartExportButton chartRef={radarRef} filename={`aesa_radar_${year}`} />
+        <ChartExportButton chartRef={radarRef} filename={{ chart: 'aesa-radar', params: [year], subject: exportSubject }} />
       </div>
       <div style={{ position: 'relative', width: size, height: size }}>
       <ChartExportContainer ref={radarRef} style={{ width: size, height: size }}>

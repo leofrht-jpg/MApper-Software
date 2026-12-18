@@ -38,6 +38,7 @@ import { CoverageGapNote } from '../components/authored/CoverageMarkers'
 import { exportMonteCarlo, getPedigreeCoverage, type PedigreeCoverage } from '../api/client'
 import { indicatorLabel } from '../utils/methodLabels'
 import { IDENTIFIER_INPUT_PROPS } from '../components/ui/identifierInput'
+import { methodShort } from '../utils/exportName'
 
 const DEFAULT_ITERATIONS = 1000
 /** The bound the old <input max> declared; kept so the run payload range is unchanged. */
@@ -350,7 +351,7 @@ export function MonteCarloPage({ onNavigate }: Props) {
               >
                 <UncertaintyBoxPlot
                   distributions={distributions}
-                  filenameBase={result.archetype_name}
+                  filenameBase={{ subject: result.archetype_name, params: [`${result.n_iterations}it`] }}
                 />
               </Section>
 
@@ -386,7 +387,7 @@ export function MonteCarloPage({ onNavigate }: Props) {
                   </label>
                   <UncertaintyHistogram
                     distribution={selected}
-                    filenameBase={`${result.archetype_name}_${selected.method_label.split(' | ')[0]}`}
+                    filenameBase={{ subject: result.archetype_name, params: [`${result.n_iterations}it`, methodShort(selected.method)] }}
                   />
                 </Section>
               )}
@@ -397,7 +398,7 @@ export function MonteCarloPage({ onNavigate }: Props) {
               >
                 <VarianceContributionBar
                   contributors={result.contributors}
-                  filenameBase={result.archetype_name}
+                  filenameBase={{ subject: result.archetype_name, params: [`${result.n_iterations}it`] }}
                 />
               </Section>
             </div>

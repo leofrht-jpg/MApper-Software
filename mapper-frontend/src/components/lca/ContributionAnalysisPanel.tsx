@@ -29,6 +29,7 @@ import {
 } from '../../api/client'
 import { indicatorLabel, methodPath } from '../../utils/methodLabels'
 import { formatRunTime } from '../../utils/runTime'
+import { methodShort as fileMethodLabel } from '../../utils/exportName'
 
 type TopN = 5 | 10 | 20 | 'all'
 type Tab = 'activities' | 'flows' | 'supply' | 'stage'
@@ -97,9 +98,8 @@ export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown
   const handleExport = async () => {
     setExporting(true)
     try {
-      const safe = (result.target_label || 'target').replace(/[^\w.-]+/g, '_').slice(0, 40)
-      const date = new Date().toISOString().slice(0, 10)
-      await exportContributionAnalysis(result, `MApper_LCA_Contribution_${safe}_${date}.xlsx`)
+      // Named by the backend: Contrib_<method>_..._<target>_<time>.xlsx
+      await exportContributionAnalysis(result)
     } finally {
       setExporting(false)
     }
@@ -323,7 +323,7 @@ export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown
         {tab === 'supply' && supplyView === 'tree' && (
           <div style={{ position: 'relative' }}>
             <div style={{ position: 'absolute', top: -4, right: 4, zIndex: 5 }}>
-              <ChartExportButton rasterOnly chartRef={supplyTreeRef} filename={`contribution_tree_${result.method.join('_')}`} />
+              <ChartExportButton rasterOnly chartRef={supplyTreeRef} filename={{ chart: 'contrib-tree', params: [fileMethodLabel(result.method)], subject: result.target_label }} />
             </div>
             <ChartExportContainer ref={supplyTreeRef} style={{ maxHeight: 520, overflow: 'auto', paddingTop: 4 }}>
               <SupplyChainTree node={filteredTree} unit={result.method_unit} formatValue={valueFormat.format} />
@@ -333,7 +333,7 @@ export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown
         {tab === 'supply' && supplyView === 'sankey' && (
           <div style={{ position: 'relative' }}>
             <div style={{ position: 'absolute', top: -4, right: 4, zIndex: 5 }}>
-              <ChartExportButton chartRef={sankeyRef} filename={`contribution_sankey_${result.method.join('_')}`} />
+              <ChartExportButton chartRef={sankeyRef} filename={{ chart: 'contrib-sankey', params: [fileMethodLabel(result.method)], subject: result.target_label }} />
             </div>
             {result.supply_chain_sankey.truncated && (
               <div

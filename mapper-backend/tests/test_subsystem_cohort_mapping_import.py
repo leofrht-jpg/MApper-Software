@@ -97,8 +97,8 @@ def test_template_filename_no_uuid(system_subsystem_archetype):
     resp = asyncio.run(sub_api.cohort_mapping_template(SYS_ID, SUB_ID))
     assert resp.status_code == 200
     cd = resp.headers["content-disposition"]
-    # Static + human-readable: spaces→_, lowered. No UUID / system id.
-    assert "Fuel_Infrastructure_cohort_mappings_template.xlsx" in cd
+    # Static + human-readable, no timestamp on a template. No UUID / system id.
+    assert 'filename="TPL-cohort-mappings_Fuel-Infrastructure.xlsx"' in cd
     assert SUB_ID not in cd and SYS_ID not in cd
 
 

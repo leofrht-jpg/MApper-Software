@@ -77,6 +77,7 @@ import { CHART_PALETTE as CHART_COLORS } from '../utils/chartColors'
 import { StopButton } from '../components/ui/StopButton'
 import { useCancellableTask } from '../hooks/useCancellableTask'
 import { indicatorLabel, indicatorLabelIn, methodPath } from '../utils/methodLabels'
+import { methodShort } from '../utils/exportName'
 
 type FUMode = 'archetype' | 'activity'
 type Scope = 'inflows' | 'stock' | 'outflows' | 'all'
@@ -652,9 +653,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
     if (arcResults.length === 0) return
     setIsExporting(true)
     try {
-      const names = arcResults.map((r) => r.archetype_name.replace(/[^\w.-]+/g, '_')).join('_')
-      const date = new Date().toISOString().slice(0, 10)
-      await exportArchetypeLCA(arcResults, `MApper_LCA_${names}_${scope}_${date}.xlsx`)
+      // Named by the backend: LCA_<Nm>_<first archetype>+N_<time>.xlsx
+      await exportArchetypeLCA(arcResults)
     } catch (e) {
       console.error('Export failed', e)
     } finally {
@@ -1687,7 +1687,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                         <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
                           Contributions by activity
                         </h4>
-                        <ChartExportButton chartRef={actContribRef} filename={`calc_activity_contributions_${activeActResult.method.join('_')}`} />
+                        <ChartExportButton chartRef={actContribRef} filename={{ chart: 'activity-contrib', params: [methodShort(activeActResult.method)], subject: 'activities' }} />
                       </div>
                       <ChartExportContainer ref={actContribRef} style={{ height: Math.max(activeActResult.contributions.length * 42, 100) }}>
                         <ResponsiveContainer width="100%" height="100%">
@@ -1970,7 +1970,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                             <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
                               {indicatorLabel(activeArcResult.method)} · {activeArcResult.unit}
                             </h4>
-                            <ChartExportButton chartRef={comparisonBarRef} filename={`calc_comparison_${activeArcResult.method.join('_')}`} />
+                            <ChartExportButton chartRef={comparisonBarRef} filename={{ chart: 'calc-compare', params: [methodShort(activeArcResult.method)], subject: arcResults[0]?.archetype_name, extra: Math.max(0, arcResults.length - 1) }} />
                           </div>
                           <ChartExportContainer ref={comparisonBarRef} style={{ height: Math.max(comparisonData.length * 48, 120) }}>
                             <ResponsiveContainer width="100%" height="100%">
@@ -2006,7 +2006,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                               <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
                                 Stage breakdown
                               </h4>
-                              <ChartExportButton chartRef={comparisonStageRef} filename={`calc_comparison_stages_${activeArcResult.method.join('_')}`} />
+                              <ChartExportButton chartRef={comparisonStageRef} filename={{ chart: 'calc-compare-stages', params: [methodShort(activeArcResult.method)], subject: arcResults[0]?.archetype_name, extra: Math.max(0, arcResults.length - 1) }} />
                             </div>
                             <ChartExportContainer ref={comparisonStageRef} style={{ height: Math.max(allStages.length * 50, 120) }}>
                               <ResponsiveContainer width="100%" height="100%">

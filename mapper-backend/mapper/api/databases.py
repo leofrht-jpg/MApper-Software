@@ -13,7 +13,9 @@ from pathlib import Path
 from starlette.background import BackgroundTask
 
 from mapper.api.project_guard import verify_project_state
+from mapper.core import export_names as en
 from mapper.core import project_storage
+from mapper.core.demo_project import is_demo_project
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
@@ -250,12 +252,14 @@ async def post_export_project(body: ExportProjectRequest) -> Response:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
-    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in body.name) or "project"
     # The licensed-content marker rides in the FILENAME as well as the
     # manifest, because a recipient reads the filename first and a full archive
     # is not redistributable.
     suffix = "full-LICENSED" if body.mode == "full" else "modelling"
-    filename = f"{safe}.{suffix}.mapperproj.tar.gz"
+    filename = en.export_name(
+        "Project", body.name, params=[suffix], ext="mapperproj.tar.gz", fallback="project",
+        demo=is_demo_project(body.name),
+    )
     # Streamed from disk, not buffered: a full export of a 38 GB bw2 project
     # cannot be held in memory. The temp file is removed after the response is
     # sent.

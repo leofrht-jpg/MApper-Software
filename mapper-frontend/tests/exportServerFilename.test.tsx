@@ -44,34 +44,42 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
-const SERVER_NAME = 'Car_Fleet+Fueling_Infrastructure_AESA.xlsx'
+const SERVER_NAME = 'AESA_2030_Car-Fleet+1sub_20261218-1530.xlsx'
 
 describe('export downloads prefer the server Content-Disposition filename', () => {
   it('exportAESA uses the server name when the header is present', async () => {
     ;(globalThis as any).fetch = makeFetchMock(`attachment; filename="${SERVER_NAME}"`)
-    await exportAESA({} as any, { results: [] } as any, 'Car_Fleet_AESA.xlsx')
-    // Server name (with subsystem) wins over the client fallback (without it).
+    await exportAESA({} as any, { results: [] } as any)
+    // The server name (with the subsystem count) is the file's name.
     expect(lastAnchor.download).toBe(SERVER_NAME)
   })
 
-  it('exportAESA falls back to the client name when the header is absent', async () => {
+  it('exportAESA falls back to a name of the same pattern when the header is absent', async () => {
     // The pre-fix cross-origin state: header hidden → null → fallback used.
     ;(globalThis as any).fetch = makeFetchMock(null)
-    await exportAESA({} as any, { results: [] } as any, 'Car_Fleet_AESA.xlsx')
-    expect(lastAnchor.download).toBe('Car_Fleet_AESA.xlsx')
+    await exportAESA({} as never, { results: [] } as never, null, 'Car Fleet')
+    expect(lastAnchor.download).toMatch(/^AESA_Car-Fleet_\d{8}-\d{4}\.xlsx$/)
+  })
+
+  it('reads the RFC 5987 form, which carries the exact name', async () => {
+    ;(globalThis as any).fetch = makeFetchMock(
+      `attachment; filename="DEMO_LCA_1m_X_20261218-1530.xlsx"; filename*=UTF-8''DEMO_LCA_1m_X%2B2_20261218-1530.xlsx`,
+    )
+    await exportImpact({ result: {} as never })
+    expect(lastAnchor.download).toBe('DEMO_LCA_1m_X+2_20261218-1530.xlsx')
   })
 
   it('exportImpact uses the server name when the header is present', async () => {
     const name = 'Car_Fleet+Fueling_Infrastructure_pLCA.xlsx'
     ;(globalThis as any).fetch = makeFetchMock(`attachment; filename="${name}"`)
-    await exportImpact({ result: {} as any }, 'Car_Fleet_pLCA.xlsx')
+    await exportImpact({ result: {} as any })
     expect(lastAnchor.download).toBe(name)
   })
 
   it('exportSubsystemDSM (new surface) uses the server name when present', async () => {
     const name = 'Car_Fleet+Fueling_Infrastructure_DSM.xlsx'
     ;(globalThis as any).fetch = makeFetchMock(`attachment; filename="${name}"`)
-    await exportSubsystemDSM('sys1', 'sub1', 'combined', 'fallback_DSM.xlsx')
+    await exportSubsystemDSM('sys1', 'sub1', 'combined')
     expect(lastAnchor.download).toBe(name)
   })
 })

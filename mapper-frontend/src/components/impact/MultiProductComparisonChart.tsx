@@ -41,6 +41,7 @@ import { ChartExportContainer } from '../charts/ChartExportContainer'
 import { NumberFormatControl } from '../charts/NumberFormatControl'
 import { useNumberFormatter } from '../charts/numberFormat'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
+import { methodShortFromKey } from '../../utils/exportName'
 
 const ACTIVITY_TOTAL_KEY = '__activity_total__'
 const ACTIVITY_TOTAL_COLOR = '#9ca3af'  // neutral grey to distinguish from stage colors
@@ -200,7 +201,12 @@ export function MultiProductComparisonChart({
         <ChartExportButton
           chartRef={chartRef}
           legendRef={legendRef}
-          filename={`multi_product_comparison_${selectedMethodKey}`}
+          filename={{
+            chart: 'items-compare',
+            params: [methodShortFromKey(selectedMethodKey)],
+            subject: result.items[0]?.label,
+            extra: Math.max(0, result.items.length - 1),
+          }}
         />
       </div>
       <ChartExportContainer ref={chartRef} style={{ width: '100%', height: 340 }}>

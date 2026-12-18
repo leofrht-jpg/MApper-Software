@@ -90,6 +90,7 @@ from mapper.models.dsm_schemas import (
 
 
 from mapper.api.cohort_export import excel_response, excel_response_from_bytes
+from mapper.core import export_names as en
 
 
 router = APIRouter(prefix="/dsm", tags=["dsm"])
@@ -163,30 +164,13 @@ def _now_iso() -> str:
     return datetime.datetime.now().isoformat()
 
 
-_FILENAME_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def _sanitize_filename(name: str, fallback: str = "system", max_len: int = 100) -> str:
-    """Thin alias for the ONE sanitiser -- see bom.sanitize_filename_part.
-
-    Kept as a name so existing call sites read unchanged; the BEHAVIOUR is
-    now shared. Three copies used to disagree on `Fleet (EU)`.
-    """
-    from mapper.api.bom import sanitize_filename_part
-
-    return sanitize_filename_part(name, fallback, max_len)
-
-
-def build_template_filename(entity_name: str, artifact: str, **kw) -> str:
-    """The ONE template-filename scheme, from ``bom`` (lazy: bom imports dsm).
-
-    The five template routes below called this name after #103 without it ever
-    being defined or imported here, so every DSM "Download template" link
-    raised NameError -> 500. Pyflakes' undefined-name check now guards it.
-    """
-    from mapper.api.bom import build_template_filename as _build
-
-    return _build(entity_name, artifact, **kw)
+def _dsm_export_name(sys_def, n_scenarios: int = 1) -> str:
+    th = sys_def.time_horizon
+    return en.export_name(
+        "DSM", sys_def.name, ext="xlsx", fallback="system",
+        params=[f"{n_scenarios}sc" if n_scenarios > 1 else None,
+                en.span(th.start_year, th.end_year)],
+    )
 
 
 def _get_system(system_id: str) -> SystemDefinition:
@@ -2436,10 +2420,7 @@ async def export_results(system_id: str) -> Response:
     if multi is not None and multi.scenarios:
         entries = _entries_from_multi(sys_def, state, multi)
         content = _build_export_workbook(sys_def, entries, multi.warnings)
-        # Shared scheme — no scenario count, no date (DSM sim is the primary
-        # system; subsystems have their own sims → no contributing subs here).
-        from mapper.api.bom import build_export_filename
-        fname = build_export_filename(sys_def.name, [], "DSM")
+        fname = _dsm_export_name(sys_def, len(entries))
     else:
         result = _proj_results(project).get(system_id)
         if result is None:
@@ -2457,8 +2438,7 @@ async def export_results(system_id: str) -> Response:
             result=result,
         )
         content = _build_export_workbook(sys_def, [entry], [])
-        from mapper.api.bom import build_export_filename
-        fname = build_export_filename(sys_def.name, [], "DSM")
+        fname = _dsm_export_name(sys_def)
 
     return excel_response_from_bytes(content, fname, kind="data")
 
@@ -2514,8 +2494,11 @@ async def export_cohorts(system_id: str) -> Response:
     for row in rows:
         ws.append(row)
     years = [y.year for y in result.years]
-    span = f"{min(years)}-{max(years)}" if years else "all"
-    return excel_response(wb, f"cohorts_{span}.xlsx", kind="data")
+    fname = en.export_name(
+        "Cohorts", sys_def.name, ext="xlsx", fallback="system",
+        params=[en.span(min(years), max(years)) if years else None],
+    )
+    return excel_response(wb, fname, kind="data")
 
 
 # ── Import from previously exported Excel ───────────────────────────────────
@@ -2962,7 +2945,7 @@ async def import_system(file: UploadFile = File(...)) -> SystemDefinition:
 async def template_stock(system_id: str) -> Response:
     sys_def = _get_system(system_id)
     data = stock_template_xlsx(sys_def.dimensions)
-    fname = build_template_filename(sys_def.name, "stock", fallback="system")
+    fname = en.template_name("stock", sys_def.name, "xlsx")
     return excel_response_from_bytes(data, fname, kind="round_trip")
 
 
@@ -2970,7 +2953,7 @@ async def template_stock(system_id: str) -> Response:
 async def template_inflows(system_id: str) -> Response:
     sys_def = _get_system(system_id)
     data = inflow_template_xlsx(sys_def.dimensions, sys_def.time_horizon.years)
-    fname = build_template_filename(sys_def.name, "inflows", fallback="system")
+    fname = en.template_name("inflows", sys_def.name, "xlsx")
     return excel_response_from_bytes(data, fname, kind="round_trip")
 
 
@@ -2978,7 +2961,7 @@ async def template_inflows(system_id: str) -> Response:
 async def template_stock_targets(system_id: str) -> Response:
     sys_def = _get_system(system_id)
     data = stock_target_template_xlsx(sys_def.dimensions, sys_def.time_horizon.years)
-    fname = build_template_filename(sys_def.name, "stock_targets", fallback="system")
+    fname = en.template_name("stock-targets", sys_def.name, "xlsx")
     return excel_response_from_bytes(data, fname, kind="round_trip")
 
 
@@ -2986,7 +2969,7 @@ async def template_stock_targets(system_id: str) -> Response:
 async def template_outflows(system_id: str) -> Response:
     sys_def = _get_system(system_id)
     data = outflow_template_xlsx(sys_def.dimensions, sys_def.time_horizon.years)
-    fname = build_template_filename(sys_def.name, "outflows", fallback="system")
+    fname = en.template_name("outflows", sys_def.name, "xlsx")
     return excel_response_from_bytes(data, fname, kind="round_trip")
 
 
@@ -2994,5 +2977,5 @@ async def template_outflows(system_id: str) -> Response:
 async def template_stock_aggregate(system_id: str) -> Response:
     sys_def = _get_system(system_id)
     data = aggregate_stock_template_xlsx(sys_def.dimensions)
-    fname = build_template_filename(sys_def.name, "stock_aggregate", fallback="system")
+    fname = en.template_name("stock-aggregate", sys_def.name, "xlsx")
     return excel_response_from_bytes(data, fname, kind="round_trip")

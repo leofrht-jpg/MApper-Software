@@ -19,6 +19,7 @@ import { NumberFormatControl } from '../charts/NumberFormatControl'
 import { useNumberFormatter } from '../charts/numberFormat'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import type { ArchetypeTimeline } from '../../api/client'
+import { span } from '../../utils/exportName'
 
 interface TimelinePreviewModalProps {
   archetypeName: string
@@ -147,7 +148,7 @@ export function TimelinePreviewModal({ archetypeName, fetchTimeline, onClose }: 
               <ChartExportButton
                 chartRef={chartRef}
                 legendSelector=".recharts-legend-wrapper"
-                filename={`timeline_${archetypeName.replace(/[^\w.-]+/g, '_').slice(0, 40)}_${yearStart}-${yearEnd}`}
+                filename={{ chart: 'timeline', params: [span(yearStart, yearEnd)], subject: archetypeName }}
               />
             </div>
             <ChartExportContainer ref={chartRef} style={{ height: 280 }}>

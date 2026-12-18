@@ -77,7 +77,7 @@ describe('div-based charts export as raster, and say so', () => {
       return (
         <div>
           <div ref={ref} />
-          <ChartExportButton chartRef={ref} filename="x" rasterOnly={rasterOnly} />
+          <ChartExportButton chartRef={ref} filename={{ chart: 'x' }} rasterOnly={rasterOnly} />
         </div>
       )
     }
@@ -158,7 +158,7 @@ describe('the supply tree rasterises the TREE, not a chevron', () => {
     Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:x', writable: true })
     Object.defineProperty(URL, 'revokeObjectURL', { value: () => {}, writable: true })
 
-    await exportContainerAsRaster(tree, 'contribution_tree', 'png', 'light', 2)
+    await exportContainerAsRaster(tree, { chart: 'contrib-tree' }, 'png', 'light', 2)
 
     expect(captured).toHaveLength(1)
     // THE container that was passed in, not one of its icons.
@@ -169,7 +169,7 @@ describe('the supply tree rasterises the TREE, not a chevron', () => {
     expect(captured[0].textContent).toContain('iron ore')
     // And what was rasterised is not a 12px icon.
     expect(captured[0].querySelectorAll('svg.lucide').length).toBe(2)
-    expect(clicks[0]).toMatch(/contribution_tree.*\.png$/)
+    expect(clicks[0]).toMatch(/^FIG-contrib-tree_.*\.png$/)
 
     vi.restoreAllMocks()
     vi.doUnmock('html2canvas')
@@ -210,7 +210,7 @@ describe('Stage breakdown', () => {
       <StageBreakdownChart
         stageBreakdown={[{ method: ['p', 'c', 'm'], by_stage: { Manufacturing: 300 } }]}
         methods={[{ method: ['p', 'c', 'm'], method_label: 'm', score: 300, unit: 'kg' }]}
-        format={result.current} filenameBase="x" />,
+        format={result.current} filenameBase={{ subject: 'x' }} />,
     )
     fireEvent.click(container.querySelectorAll('button')[container.querySelectorAll('button').length - 1])
     const txt = container.textContent ?? ''
@@ -227,7 +227,7 @@ describe('Stage breakdown', () => {
       <StageBreakdownChart
         stageBreakdown={[{ method: ['p', 'c', 'm'], by_stage: { Manufacturing: 300 } }]}
         methods={[{ method: ['p', 'c', 'm'], method_label: 'm', score: 300, unit: 'kg' }]}
-        format={result.current} filenameBase="x" />,
+        format={result.current} filenameBase={{ subject: 'x' }} />,
     )
     const btns = container.querySelectorAll('button')
     fireEvent.click(btns[btns.length - 1])

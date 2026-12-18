@@ -157,7 +157,7 @@ describe('import: an existing database is never overwritten silently', () => {
     fireEvent.click(screen.getByTestId('import-renamed-flows-download'))
     expect(m.download).toHaveBeenCalledTimes(1)
     const [blob, name] = m.download.mock.calls[0]
-    expect(name).toBe('renamed_biosphere_flows.csv')
+    expect(name).toMatch(/^Bio-renamed_[A-Za-z0-9.-]+_\d{8}-\d{4}\.csv$/)
     const text = await (blob as Blob).text()
     expect(text).toContain('"2-Propanol","kilogram","Isopropanol"')
     expect(text).toContain('"water / ocean","Manganese-55","kilo Becquerel","Manganese","kilogram"')

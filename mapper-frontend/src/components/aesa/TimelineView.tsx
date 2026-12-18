@@ -32,6 +32,8 @@ interface Props {
   /** Indicators resting on a partial authored activity: dotted line and a
    *  legend note -- their SR is a lower bound. */
   coverageGaps?: AESACoverageGap[] | null
+  /** The system or single product, for the chart's file name. */
+  exportSubject?: string
 }
 
 // Patch 4S — palette moved to `utils/aesaIndicatorColors.ts`. Old
@@ -40,7 +42,7 @@ interface Props {
 // detached legend wrapper, which is why the legend swatches rendered
 // as faint outlines instead of filled colors.
 
-export function TimelineView({ results, carbonBudget, sharing, coverageGaps }: Props) {
+export function TimelineView({ results, carbonBudget, sharing, coverageGaps, exportSubject }: Props) {
   const [logScale, setLogScale] = useState(false)
   const timelineRef = useRef<HTMLDivElement>(null)
   // SR ≈ 1.0 — Fixed-only is the only sensible notation.
@@ -94,7 +96,7 @@ export function TimelineView({ results, carbonBudget, sharing, coverageGaps }: P
           // Recharts renders Legend as `<div class="recharts-legend-wrapper">`
           // inside the chart container; query for it at export time.
           legendSelector=".recharts-legend-wrapper"
-          filename="aesa_timeline"
+          filename={{ chart: 'aesa-timeline', subject: exportSubject }}
         />
       </div>
 
@@ -297,7 +299,7 @@ export function TimelineView({ results, carbonBudget, sharing, coverageGaps }: P
       </ChartExportContainer>
 
       {carbonBudget && (
-        <CarbonBudgetInset budget={carbonBudget} sharing={sharing ?? null} results={results} />
+        <CarbonBudgetInset budget={carbonBudget} sharing={sharing ?? null} results={results} exportSubject={exportSubject} />
       )}
     </div>
   )
@@ -346,10 +348,11 @@ export function depletionYearFromSeries(
   return series.find((p) => p.remaining <= 0)?.year ?? null
 }
 
-function CarbonBudgetInset({ budget: rawBudget, sharing, results }: {
+function CarbonBudgetInset({ budget: rawBudget, sharing, results, exportSubject }: {
   budget: CarbonBudgetConfig
   sharing: SharingPreset | null
   results: SustainabilityRatioResult[]
+  exportSubject?: string
 }) {
   // B2 — the series here is the ENGINE's `remaining_budget_gt`, which compute
   // produced from the BASIS-APPLIED budget. `rawBudget.initial_budget_gt` is
@@ -482,7 +485,7 @@ function CarbonBudgetInset({ budget: rawBudget, sharing, results }: {
             onChange={cbFormat.setSettings}
             notations={['fixed']}
           />
-          <ChartExportButton chartRef={carbonRef} filename={`aesa_carbon_budget_${budget.ssp_scenario}`} />
+          <ChartExportButton chartRef={carbonRef} filename={{ chart: 'aesa-budget', params: [budget.ssp_scenario], subject: exportSubject }} />
         </div>
       </div>
       {/* No chart title (per Leo) — the chart shows axes + data only. This

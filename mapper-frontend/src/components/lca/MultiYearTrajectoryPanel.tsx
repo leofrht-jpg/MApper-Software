@@ -37,6 +37,8 @@ import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '
 import { ContributionAnalysisPanel } from './ContributionAnalysisPanel'
 import { indicatorLabel, methodPath } from '../../utils/methodLabels'
 import { formatRunTime } from '../../utils/runTime'
+import { methodShort, span } from '../../utils/exportName'
+import { chartName } from '../charts/chartExport'
 
 type View = 'trajectory' | 'evolution' | 'snapshot'
 
@@ -63,12 +65,10 @@ export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, 
   const trajFormat = useNumberFormatter()
   const evoFormat = useNumberFormatter()
 
-  const exportSlug = useMemo(() => {
-    const target = (result.target_label || 'target').replace(/[^\w.-]+/g, '_').slice(0, 40)
-    const method = result.method.join('_').replace(/[^\w.-]+/g, '_').slice(0, 60)
-    const span = `${result.years[0] ?? ''}-${result.years[result.years.length - 1] ?? ''}`
-    return `${target}_${method}_${span}`
-  }, [result.target_label, result.method, result.years])
+  const exportSubject = useMemo(() => ({
+    subject: result.target_label,
+    params: [methodShort(result.method), span(result.years[0], result.years[result.years.length - 1])],
+  }), [result.target_label, result.method, result.years])
 
   const trajectoryData = useMemo(
     () => result.trajectory.map((p) => ({
@@ -120,13 +120,8 @@ export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, 
   const handleExport = async () => {
     setExporting(true)
     try {
-      const safe = (result.target_label || 'target').replace(/[^\w.-]+/g, '_').slice(0, 40)
-      const span = `${result.years[0]}-${result.years[result.years.length - 1]}`
-      const date = new Date().toISOString().slice(0, 10)
-      await exportMultiYearContribution(
-        result,
-        `MApper_LCA_Trajectory_${safe}_${span}_${date}.xlsx`,
-      )
+      // Named by the backend: Trajectory_<method>_<IAM-SSP>_<span>_<target>_<time>.xlsx
+      await exportMultiYearContribution(result)
     } finally {
       setExporting(false)
     }
@@ -265,7 +260,7 @@ export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, 
             <NumberFormatControl settings={trajFormat.settings} onChange={trajFormat.setSettings} />
             <ChartExportButton
               chartRef={trajectoryChartRef}
-              filename={`multiyear_trajectory_${exportSlug}`}
+              filename={chartName('trajectory', exportSubject)}
             />
           </div>
           <ChartExportContainer ref={trajectoryChartRef} style={{ height: 320 }}>
@@ -328,7 +323,7 @@ export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, 
               // inside the chart container; query for it at export time so
               // the Mode picker can offer Legend-only / Chart+Legend.
               legendSelector=".recharts-legend-wrapper"
-              filename={`multiyear_evolution_${exportSlug}`}
+              filename={chartName('trajectory-evolution', exportSubject)}
             />
           </div>
           <ChartExportContainer ref={evolutionChartRef} style={{ height: 360 }}>

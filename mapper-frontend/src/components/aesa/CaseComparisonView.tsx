@@ -27,7 +27,7 @@ import { ZONE_COLOR, ZONE_LABEL, fmtSR } from './zones'
  * (full name in each mark's tooltip). Existing colours only: the scenario
  * palette for cases, the zone colours for zones.
  */
-export function CaseComparisonView({ base, cases, year, acronyms, referenceLabel = 'base' }: {
+export function CaseComparisonView({ base, cases, year, acronyms, referenceLabel = 'base', exportSubject }: {
   base: SustainabilityRatioResult[]
   cases: AESACase[]
   year: number
@@ -35,6 +35,8 @@ export function CaseComparisonView({ base, cases, year, acronyms, referenceLabel
   /** What every Δ is taken against, e.g. "Base, under AR". Named on the axis
    *  and in each mark's tooltip. */
   referenceLabel?: string
+  /** The system or single product, for the chart's file name. */
+  exportSubject?: string
 }) {
   const frameRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
@@ -70,7 +72,7 @@ export function CaseComparisonView({ base, cases, year, acronyms, referenceLabel
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <ChartExportButton chartRef={frameRef} legendRef={legendRef} filename={`aesa_cases_${year}`} />
+        <ChartExportButton chartRef={frameRef} legendRef={legendRef} filename={{ chart: 'aesa-cases', params: [year], subject: exportSubject }} />
       </div>
       <ChartExportContainer
         ref={frameRef}

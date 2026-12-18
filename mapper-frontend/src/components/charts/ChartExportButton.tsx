@@ -14,6 +14,7 @@ import {
   exportChartWithLegend,
   exportLegend,
   type BgOption,
+  type ChartName,
   type ExportFormat,
   type ExportMode,
   type RasterScale,
@@ -30,7 +31,8 @@ const SCALE_HINTS: Record<RasterScale, string> = {
 
 interface Props {
   chartRef: RefObject<HTMLElement | null>
-  filename: string
+  /** The file name as data; see {@link ChartName}. */
+  filename: ChartName
   title?: string
   /**
    * Patch 4I — optional sibling element for the chart legend. When

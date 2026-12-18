@@ -94,7 +94,7 @@ describe('exportAESA filter wire format (Patch 4T)', () => {
   })
 
   it('null filter → posts full result unchanged', async () => {
-    await exportAESA(CFG, FULL_RESULT, 'all.xlsx', null)
+    await exportAESA(CFG, FULL_RESULT, null)
     expect(fetchMock).toHaveBeenCalledOnce()
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.result.results).toHaveLength(FULL_RESULTS.length)  // unchanged
@@ -103,7 +103,7 @@ describe('exportAESA filter wire format (Patch 4T)', () => {
   })
 
   it('strict subset → posts filtered results + recomputed summary + filtered sensitivity', async () => {
-    await exportAESA(CFG, FULL_RESULT, 'subset.xlsx', ['climate_change'])
+    await exportAESA(CFG, FULL_RESULT, ['climate_change'])
     expect(fetchMock).toHaveBeenCalledOnce()
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     // Only climate_change rows survive — 2 years × 1 indicator = 2 rows.
@@ -124,7 +124,7 @@ describe('exportAESA filter wire format (Patch 4T)', () => {
     // upstream would normally collapse an "all-selected" filter to
     // `null`, but the wire contract still tolerates it.
     const allIds = ['climate_change', 'biosphere_integrity', 'land_use_change']
-    await exportAESA(CFG, FULL_RESULT, 'all-explicit.xlsx', allIds)
+    await exportAESA(CFG, FULL_RESULT, allIds)
     expect(fetchMock).toHaveBeenCalledOnce()
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.result.results).toHaveLength(FULL_RESULTS.length)

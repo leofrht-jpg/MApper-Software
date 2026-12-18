@@ -68,8 +68,9 @@ jobs:
           if printf '%s\n' "$files" | grep -qE '^(mapper-backend/|environment\.yml$|scripts/|\.github/workflows/)'; then
             backend=true
           fi
-          # Frontend: its code, tests and lock file, and any workflow file.
-          if printf '%s\n' "$files" | grep -qE '^(mapper-frontend/|\.github/workflows/)'; then
+          # Frontend: its code, tests and lock file, any workflow file, and the
+          # export-name fixture its parity test shares with the backend.
+          if printf '%s\n' "$files" | grep -qE '^(mapper-frontend/|\.github/workflows/|mapper-backend/tests/fixtures/export_names\.json$)'; then
             frontend=true
           fi
           echo "backend affected: $backend"

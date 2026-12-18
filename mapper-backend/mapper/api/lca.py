@@ -90,6 +90,7 @@ from mapper.models.schemas import (
 from mapper.ws.progress import stream_task_progress
 
 from mapper.api.cohort_export import excel_response
+from mapper.core import export_names as en
 from mapper.core.content_hash import hashes_for_ids as _content_hashes
 from mapper.core.authored_coverage import coverage_gaps as _coverage_gaps
 from mapper.core.authored_coverage import uncertainty_notes as _uncertainty_notes
@@ -2080,9 +2081,18 @@ def _build_contribution_workbook(result: ContributionAnalysisResult):
 @router.post("/lca/contribution-analysis/export")
 async def export_contribution_analysis(body: ContributionAnalysisExportRequest) -> Response:
     wb = _build_contribution_workbook(body.result)
-    safe = (body.result.target_label or "target").replace(" ", "-")[:40]
-    date_tag = datetime.date.today().isoformat()
-    filename = f"MApper_LCA_Contribution_{safe}_{date_tag}.xlsx"
+    r = body.result
+    pairs = en.lci_pairs(bw2data.projects.current, [r.compute_database])
+    filename = en.export_name(
+        "Contrib", r.target_label, ext="xlsx", fallback="target",
+        params=[
+            en.method_short(r.method),
+            en.scenario_tag(pairs),
+            r.year if pairs else None,
+            None if r.scope in (None, "", "all") else r.scope,
+            None if r.parameter_scenario in (None, "", "Base") else r.parameter_scenario,
+        ],
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -2213,13 +2223,14 @@ async def export_multi_year_contribution(
     body: MultiYearContributionExportRequest,
 ) -> Response:
     wb = _build_multi_year_workbook(body.result)
-    safe = (body.result.target_label or "target").replace(" ", "-")[:40]
-    span = (
-        f"{body.result.years[0]}-{body.result.years[-1]}"
-        if body.result.years else "multiyear"
+    r = body.result
+    pairs = en.lci_pairs(
+        bw2data.projects.current, [y.compute_database for y in r.results.values()],
     )
-    date_tag = datetime.date.today().isoformat()
-    filename = f"MApper_LCA_Trajectory_{safe}_{span}_{date_tag}.xlsx"
+    filename = en.export_name(
+        "Trajectory", r.target_label, ext="xlsx", fallback="target",
+        params=[en.method_short(r.method), en.scenario_tag(pairs), en.year_span(r.years)],
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -2227,10 +2238,15 @@ async def export_multi_year_contribution(
 async def export_archetype_lca(body: ArchetypeLCAExportRequest) -> Response:
     wb = _build_lca_export_workbook(body.results)
     names = [d.archetype_name for d in body.results]
-    safe = "_".join(n.replace(" ", "-") for n in names[:3]) or "archetype"
     scope = body.results[0].scope if body.results else "all"
-    date_tag = datetime.date.today().isoformat()
-    filename = f"MApper_LCA_{safe}_{scope}_{date_tag}.xlsx"
+    filename = en.export_name(
+        "LCA", names[0] if names else "", extra=max(0, len(names) - 1),
+        ext="xlsx", fallback="archetype",
+        params=[
+            en.method_count(max((len(d.results) for d in body.results), default=0)),
+            None if scope in (None, "", "all") else scope,
+        ],
+    )
     return excel_response(wb, filename, kind="data")
 
 

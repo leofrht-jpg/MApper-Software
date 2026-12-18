@@ -93,20 +93,15 @@ describe('subsystem DSM export button', () => {
     act(() => { fireEvent.click(getByTestId('subsystem-export')) })
     act(() => { fireEvent.click(getByTestId('subsystem-export-subsystem')) })
     expect(exportSubsystemDSM).toHaveBeenCalledTimes(1)
-    const [sysId, subId, scope, fallback] = exportSubsystemDSM.mock.calls[0]
-    expect(sysId).toBe('sys1')
-    expect(subId).toBe('sub1')
-    expect(scope).toBe('subsystem')
-    expect(fallback).toBe('Fueling_Infrastructure_DSM.xlsx')
+    // The backend names the file; the frontend sends no name of its own.
+    expect(exportSubsystemDSM.mock.calls[0]).toEqual(['sys1', 'sub1', 'subsystem'])
   })
 
-  it('clicking "Main system + subsystem" exports scope=combined with the combined filename', () => {
+  it('clicking "Main system + subsystem" exports scope=combined', () => {
     seed(makeSub(), true)
     const { getByTestId } = render(view())
     act(() => { fireEvent.click(getByTestId('subsystem-export')) })
     act(() => { fireEvent.click(getByTestId('subsystem-export-combined')) })
-    const [, , scope, fallback] = exportSubsystemDSM.mock.calls[0]
-    expect(scope).toBe('combined')
-    expect(fallback).toBe('Car_Fleet+Fueling_Infrastructure_DSM.xlsx')
+    expect(exportSubsystemDSM.mock.calls[0]).toEqual(['sys1', 'sub1', 'combined'])
   })
 })

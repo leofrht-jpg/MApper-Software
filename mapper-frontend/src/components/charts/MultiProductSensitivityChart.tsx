@@ -13,6 +13,7 @@ import { ChartExportContainer } from './ChartExportContainer'
 import { NumberFormatControl } from './NumberFormatControl'
 import { type useNumberFormatter } from './numberFormat'
 import { CHART_PALETTE } from '../../utils/chartColors'
+import { chartName, type ChartSubject } from './chartExport'
 
 type Fmt = ReturnType<typeof useNumberFormatter>
 
@@ -52,7 +53,7 @@ interface Props {
   unit: string
   methodLabel: string
   format: Fmt
-  filenameBase: string
+  filenameBase: ChartSubject
   /** 'range' = Base bar + whisker (default). 'by_case' = grouped bars. */
   mode?: 'range' | 'by_case'
 }
@@ -96,7 +97,7 @@ export function MultiProductSensitivityChart({
             rasterOnly
             chartRef={chartRef}
             legendRef={mode === 'by_case' ? legendRef : undefined}
-            filename={`multi_product_sensitivity_${mode}_${filenameBase}`}
+            filename={chartName('items-sensitivity', filenameBase, mode === 'by_case' ? 'by-case' : null)}
           />
         </div>
       </div>

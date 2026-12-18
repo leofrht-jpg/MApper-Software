@@ -19,6 +19,8 @@ import { ChartExportContainer } from './ChartExportContainer'
 import { NumberFormatControl } from './NumberFormatControl'
 import { type useNumberFormatter } from './numberFormat'
 import { SCENARIO_PALETTE } from '../../utils/chartColors'
+import { chartName, type ChartSubject } from './chartExport'
+import { methodShortFromKey } from '../../utils/exportName'
 
 type NumberFormatterAPI = ReturnType<typeof useNumberFormatter>
 
@@ -27,7 +29,7 @@ interface Props {
   projectedRuns: ProjectedRun[]
   activeMethodKey: string
   format: NumberFormatterAPI
-  filenameBase: string
+  filenameBase: ChartSubject
   methodSelector?: React.ReactNode
 }
 
@@ -124,7 +126,7 @@ export function ComparisonReferenceLineChart({
           <ChartExportButton
             chartRef={chartRef}
             legendRef={legendRef}
-            filename={`single_product_compare_refline_${filenameBase}`}
+            filename={chartName('refline', filenameBase, methodShortFromKey(activeMethodKey))}
           />
         </div>
       </div>
@@ -272,7 +274,7 @@ interface DeltaProps {
   projectedRuns: ProjectedRun[]
   activeMethodKey: string
   format: NumberFormatterAPI
-  filenameBase: string
+  filenameBase: ChartSubject
 }
 
 export function ComparisonDeltaChart({
@@ -327,7 +329,7 @@ export function ComparisonDeltaChart({
         <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 'var(--tracking-wide)' }}>
           Impact assessment change compared to Static Background (Δ &gt; 0 → worsening, Δ &lt; 0 → improvement)
         </div>
-        <ChartExportButton chartRef={chartRef} filename={`single_product_compare_delta_${filenameBase}`} />
+        <ChartExportButton chartRef={chartRef} filename={chartName('delta', filenameBase, methodShortFromKey(activeMethodKey))} />
       </div>
 
       <ChartExportContainer ref={chartRef}>

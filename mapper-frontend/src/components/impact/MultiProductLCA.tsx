@@ -69,6 +69,7 @@ import {
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
 import { useMonteCarloStore } from '../../stores/monteCarloStore'
 import { formatRunTime } from '../../utils/runTime'
+import { methodShortFromKey } from '../../utils/exportName'
 
 type Scope = 'inflows' | 'stock' | 'outflows' | 'all'
 // Within-type comparison: a comparison is of ONE type (archetypes OR
@@ -882,6 +883,12 @@ function ResultsSection({
   }, [result])
 
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null)
+  // Chart file names: the selected method, the first item and "+N".
+  const itemsChartSubject = {
+    subject: result.items[0]?.label,
+    extra: Math.max(0, result.items.length - 1),
+    params: [methodShortFromKey(selectedMethod)],
+  }
   // Re-pin to the first method whenever the available list changes
   // (e.g. fresh compute) AND the current pick isn't valid.
   useEffect(() => {
@@ -1136,7 +1143,7 @@ function ResultsSection({
             unit={sensitivityUnit}
             methodLabel={methodCols.find((c) => c.key === selectedMethod)?.label ?? ''}
             format={fmt}
-            filenameBase="multi_product"
+            filenameBase={itemsChartSubject}
             mode={view === 'by case' ? 'by_case' : 'range'}
           />
         </div>
@@ -1149,7 +1156,7 @@ function ResultsSection({
             result={result}
             vintageCoords={activityVintageMeta}
             selectedMethodKey={selectedMethod}
-            filenameBase="multi_product_comparison"
+            filenameBase={itemsChartSubject}
             subtitle={lineSubtitle || undefined}
           />
         ) : (

@@ -48,12 +48,11 @@ from mapper.api.bom import (
     _proj_archetypes,
     _proj_cohort_mappings,
     _proj_results,
-    _sanitize_filename,
-    build_export_filename,
     contributing_subsystem_names,
 )
 from mapper.api.dsm import _get_or_create_state, _get_system, simulate_for_scenario
 from mapper.models.dsm_schemas import BASE_SCENARIO_ID, get_scenario
+from mapper.core import export_names as en
 from mapper.core import plca_storage
 from mapper.core.bom_engine import iter_all_materials, validation_error_count
 from mapper.core.bw2_wrapper import (
@@ -2363,11 +2362,43 @@ def _build_multi_paired_workbook(
     return wb
 
 
-def _domain_for_meta(meta) -> str:
-    """Shared-scheme domain token: pLCA (Prospective Background) vs LCA (Static
-    Background), by run mode. Multi-DSM / multi-parameter fan-outs preserve the
-    originating mode on ``meta.mode``; multi-LCI / paired are always projected."""
-    return "pLCA" if getattr(meta, "mode", "") == "projected" else "LCA"
+def _fleet_export_name(
+    meta,
+    system_name: str,
+    n_subs: int,
+    results,
+    *,
+    n_sc: int = 0,
+    pairs=None,
+    compare_meta=None,
+) -> str:
+    """Fleet Impact Assessment export name.
+
+    ``LCA`` (static), ``pLCA`` (projected) or ``LCA-vs-pLCA`` (a static and a
+    projected result in one file, ``compare_meta`` being the projected one).
+    """
+    projected_meta = compare_meta if compare_meta is not None else (
+        meta if getattr(meta, "mode", "") == "projected" else None
+    )
+    kind = "LCA-vs-pLCA" if compare_meta is not None else ("pLCA" if projected_meta else "LCA")
+    params: list = []
+    if projected_meta is not None:
+        if pairs is None:
+            sc = getattr(projected_meta, "scenario", None)
+            pairs = [(sc.iam, sc.ssp)] if sc is not None else []
+        params += [
+            en.scenario_tag(pairs),
+            en.span(projected_meta.year_start, projected_meta.year_end),
+        ]
+    params.append(en.method_count(len({tuple(r.method) for r in results})))
+    params.append(_scope_param(getattr(meta, "scope", None)))
+    if n_sc > 1:
+        params.append(f"{n_sc}sc")
+    else:
+        params.append(_case_param([getattr(meta, "parameter_set_id", None) or "Base"]))
+    return en.export_name(
+        kind, system_name, params=params, extra_subs=n_subs, ext="xlsx", fallback="system",
+    )
 
 
 def _contrib_subsystem_names(results, system_id: str, project: str) -> list[str]:
@@ -2427,10 +2458,12 @@ async def post_export(body: ImpactExportRequest) -> Response:
 
         # Paired DSM × LCI is always Prospective → pLCA.
         _flat = [r for s in mpr.scenarios for r in s.result.results]
-        filename = build_export_filename(
-            sys_def.name,
-            _contrib_subsystem_names(_flat, mpr.meta.mfa_system_id, _current_project()),
-            "pLCA",
+        filename = _fleet_export_name(
+            mpr.meta, sys_def.name,
+            len(_contrib_subsystem_names(_flat, mpr.meta.mfa_system_id, _current_project())),
+            _flat, n_sc=len(mpr.scenarios),
+            pairs=[(s.result.meta.scenario.iam, s.result.meta.scenario.ssp)
+                   for s in mpr.scenarios if s.result.meta.scenario is not None],
         )
         return excel_response(wb, filename, kind="data")
 
@@ -2448,10 +2481,10 @@ async def post_export(body: ImpactExportRequest) -> Response:
 
         # Multi-DSM preserves the originating mode (Static or Projected).
         _flat = [r for s in md.scenarios for r in s.result.results]
-        filename = build_export_filename(
-            sys_def.name,
-            _contrib_subsystem_names(_flat, md.meta.mfa_system_id, _current_project()),
-            _domain_for_meta(md.meta),
+        filename = _fleet_export_name(
+            md.meta, sys_def.name,
+            len(_contrib_subsystem_names(_flat, md.meta.mfa_system_id, _current_project())),
+            _flat, n_sc=len(md.scenarios),
         )
         return excel_response(wb, filename, kind="data")
 
@@ -2472,10 +2505,10 @@ async def post_export(body: ImpactExportRequest) -> Response:
 
         # Multi-parameter (sensitivity) preserves the originating mode.
         _flat = [r for s in mp.scenarios for r in s.result.results]
-        filename = build_export_filename(
-            sys_def.name,
-            _contrib_subsystem_names(_flat, mp.meta.mfa_system_id, project),
-            _domain_for_meta(mp.meta),
+        filename = _fleet_export_name(
+            mp.meta, sys_def.name,
+            len(_contrib_subsystem_names(_flat, mp.meta.mfa_system_id, project)),
+            _flat, n_sc=len(mp.scenarios),
         )
         return excel_response(wb, filename, kind="data")
 
@@ -2536,7 +2569,11 @@ async def post_export(body: ImpactExportRequest) -> Response:
             ),
             mfa_id, project,
         )
-        filename = build_export_filename(sys_def.name, _contrib_names, "pLCA")
+        filename = _fleet_export_name(
+            multi_result.meta, sys_def.name, len(_contrib_names),
+            [r for s in multi_result.scenarios for r in s.result.results],
+            pairs=[(s.scenario.iam, s.scenario.ssp) for s in multi_result.scenarios],
+        )
         return excel_response(wb, filename, kind="data")
 
     # Single-scenario path (legacy).
@@ -2593,11 +2630,16 @@ async def post_export(body: ImpactExportRequest) -> Response:
 
 
     # Static Background → LCA, Prospective Background → pLCA; contributing subs only.
-    filename = build_export_filename(
-        sys_def.name,
-        _contrib_subsystem_names(result.results, result.meta.mfa_system_id, project),
-        _domain_for_meta(result.meta),
-    )
+    _n_subs = len(_contrib_subsystem_names(result.results, result.meta.mfa_system_id, project))
+    if compare_partner is not None:
+        _static, _projected = (
+            (result, compare_partner) if result.meta.mode == "static" else (compare_partner, result)
+        )
+        filename = _fleet_export_name(
+            _static.meta, sys_def.name, _n_subs, result.results, compare_meta=_projected.meta,
+        )
+    else:
+        filename = _fleet_export_name(result.meta, sys_def.name, _n_subs, result.results)
     return excel_response(wb, filename, kind="data")
 
 
@@ -3359,23 +3401,25 @@ def _build_single_product_comparison_workbook(
     return wb
 
 
-def _sp_filename(kind: str, archetype_name: str) -> str:
-    """Product-scoped export filename — the PARALLEL short scheme for
-    single-product (no system / no subsystems): ``{archetype}_{DOMAIN}.xlsx``,
-    via the same ``build_export_filename`` helper (empty subsystem list).
-    Static → LCA, Prospective → pLCA; the Comparison tab (LCA vs pLCA in one
-    file) adds a ``comparison`` marker so it doesn't collide with Static."""
-    domain = {
-        "SingleProduct_Static": "LCA",
-        "SingleProduct_Prospective": "pLCA",
-        "SingleProduct_Comparison": "LCA",
-    }.get(kind, "LCA")
-    label = (
-        f"{archetype_name} comparison"
-        if kind == "SingleProduct_Comparison"
-        else archetype_name
-    )
-    return build_export_filename(label, [], domain)
+def _case_param(labels: list[str]) -> str | None:
+    """The parameter case when it is not Base, ``Nsc`` when several."""
+    if len(labels) > 1:
+        return f"{len(labels)}sc"
+    if labels and labels[0] and labels[0] != "Base":
+        return labels[0]
+    return None
+
+
+def _sp_runs_params(runs: list) -> list:
+    return [
+        en.scenario_tag((r.iam, r.ssp) for r in runs),
+        en.year_span(r.year for r in runs),
+        en.method_count(max((len(r.result.results) for r in runs), default=0)),
+    ]
+
+
+def _scope_param(scope: str | None) -> str | None:
+    return None if scope in (None, "", "all") else scope
 
 
 def _sp_xlsx_response(wb, filename: str) -> Response:
@@ -3397,7 +3441,14 @@ async def post_export_single_product_static(
         scenarios=[(s.label, s.result) for s in body.scenarios],
         stage_amounts_meta=body.stage_amounts_meta,
     )
-    filename = _sp_filename("SingleProduct_Static", body.archetype_name)
+    filename = en.export_name(
+        "LCA", body.archetype_name, ext="xlsx", fallback="archetype",
+        params=[
+            en.method_count(max((len(s.result.results) for s in body.scenarios), default=0)),
+            _scope_param(body.scope),
+            _case_param([s.label for s in body.scenarios]),
+        ],
+    )
     return _sp_xlsx_response(wb, filename)
 
 
@@ -3416,7 +3467,10 @@ async def post_export_single_product_prospective(
         runs=body.runs,
         stage_amounts_meta=body.stage_amounts_meta,
     )
-    filename = _sp_filename("SingleProduct_Prospective", body.archetype_name)
+    filename = en.export_name(
+        "pLCA", body.archetype_name, ext="xlsx", fallback="archetype",
+        params=[*_sp_runs_params(body.runs), _scope_param(body.scope)],
+    )
     return _sp_xlsx_response(wb, filename)
 
 
@@ -3439,7 +3493,10 @@ async def post_export_single_product_comparison(
         projected_runs=body.projected_runs,
         stage_amounts_meta=body.stage_amounts_meta,
     )
-    filename = _sp_filename("SingleProduct_Comparison", body.archetype_name)
+    filename = en.export_name(
+        "LCA-vs-pLCA", body.archetype_name, ext="xlsx", fallback="archetype",
+        params=[*_sp_runs_params(body.projected_runs), _scope_param(body.scope)],
+    )
     return _sp_xlsx_response(wb, filename)
 
 
@@ -3831,6 +3888,11 @@ def _build_multi_product_workbook(body: MultiProductExportRequest):
     return wb
 
 
+def _item_method_count(item) -> int:
+    result = item.archetype_result if item.archetype_result is not None else item.activity_result
+    return 0 if result is None else len(result.results)
+
+
 @router.post("/export-multi-product")
 async def post_export_multi_product(body: MultiProductExportRequest) -> Response:
     """Export endpoint for the multi-product LCA comparison (Patch
@@ -3842,6 +3904,12 @@ async def post_export_multi_product(body: MultiProductExportRequest) -> Response
             detail="result.items must contain at least one entry",
         )
     wb = _build_multi_product_workbook(body)
-    # Product-scoped comparison of N items — no system; parallel short scheme.
-    filename = build_export_filename("Multi-item comparison", [], "LCA")
+    items = body.result.items
+    # A failed item carries no result: it ran no method, so it counts 0.
+    n_methods = max((_item_method_count(i) for i in items), default=0)
+    cases = body.case_order or list((body.results_by_case or {}).keys())
+    filename = en.export_name(
+        "Items", items[0].label, extra=len(items) - 1, ext="xlsx", fallback="item",
+        params=[en.method_count(n_methods), _scope_param(body.scope), _case_param(cases)],
+    )
     return _sp_xlsx_response(wb, filename)

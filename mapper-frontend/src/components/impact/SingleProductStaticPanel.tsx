@@ -548,7 +548,7 @@ export function SingleProductStaticPanel({ archetypeId, onNavigate }: Props) {
                   unit: r.unit,
                 }))}
                 format={valueFormat}
-                filenameBase={activeResult.archetype_name.replace(/\s+/g, '_').toLowerCase()}
+                filenameBase={{ subject: activeResult.archetype_name }}
                 caseLabel={isMulti ? activeScenario : null}
                 caseInert={activeScenario ? isInertCase(activeScenario) : false}
               />
@@ -575,7 +575,7 @@ export function SingleProductStaticPanel({ archetypeId, onNavigate }: Props) {
                   unit={activeResult.results[0].unit}
                   label={activeResult.results[0].method_label}
                   format={valueFormat}
-                  filenameBase={activeResult.archetype_name.replace(/\s+/g, '_').toLowerCase()}
+                  filenameBase={{ subject: activeResult.archetype_name }}
                 />
               </div>
             )}

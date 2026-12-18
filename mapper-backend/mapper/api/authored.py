@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from mapper.api.cohort_export import excel_response_from_bytes
+from mapper.core import export_names as en
 from mapper.api.heavy import run_heavy
 from mapper.api.project_guard import verify_project_state
 from mapper.core import authored_excel as xl
@@ -166,7 +167,7 @@ def _import_sync(project: str, data: bytes, name: str | None) -> ExcelImportResp
 @router.get("/excel/template")
 async def download_excel_template():
     data = xl.workbook_bytes(xl.build_template())
-    return excel_response_from_bytes(data, "mapper_authored_database_template.xlsx", kind="round_trip")
+    return excel_response_from_bytes(data, en.template_name("Authored", "MApper", "xlsx"), kind="round_trip")
 
 
 @router.post("/excel/validate", response_model=ExcelValidateResponse)
@@ -189,11 +190,10 @@ async def import_excel(file: UploadFile = File(...), name: str | None = Query(No
 
 @router.get("/{name}/export")
 async def export_authored_excel(name: str):
-    from mapper.api.bom import sanitize_filename_part
-
     db = _db_or_404(_load(_project()), name)
     data = xl.workbook_bytes(xl.export_database(db))
-    return excel_response_from_bytes(data, f"{sanitize_filename_part(db.name, 'authored')}_authored.xlsx", kind="round_trip")
+    filename = en.export_name("Authored", db.name, ext="xlsx", fallback="authored")
+    return excel_response_from_bytes(data, filename, kind="round_trip")
 
 
 @router.get("", response_model=list[AuthoredDatabaseView])

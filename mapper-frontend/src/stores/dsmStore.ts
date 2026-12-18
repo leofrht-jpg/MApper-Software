@@ -10,7 +10,6 @@
 import { create } from 'zustand'
 import { useProjectStore } from './projectStore'
 import { normalizeHex } from '../utils/chartColors'
-import { buildExportFilename } from '../utils/exportFilename'
 import {
   HttpError,
   type CohortMappingEntry,
@@ -773,15 +772,8 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
     const { activeSystem, dsmLCAResults } = get()
     if (!activeSystem?.id) throw new Error('No active system')
     if (dsmLCAResults.length === 0) throw new Error('No results to export')
-    // Append the names of subsystems that contributed results (≥1 mapped
-    // cohort). Dynamic import avoids a static dsmStore↔subsystemStore cycle.
-    const { useSubsystemStore } = await import('./subsystemStore')
-    const contributingSubs = useSubsystemStore.getState().subsystems
-      .filter((s) => s.type === 'dependent'
-        && Object.values(s.cohort_mappings ?? {}).some((m) => !!m?.archetype_id))
-      .map((s) => s.name)
-    const filename = buildExportFilename(activeSystem.name, contributingSubs, 'LCA')
-    await exportDSMLCA(activeSystem.id, filename, year ?? null)
+    // Named by the backend, which counts the contributing subsystems (+Nsub).
+    await exportDSMLCA(activeSystem.id, year ?? null)
   },
 
   importSimulation: async (file) => {
@@ -924,10 +916,8 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
   exportMatFlows: async (scope, yearStart, yearEnd) => {
     const { activeSystem } = get()
     if (!activeSystem?.id) throw new Error('No active system')
-    await apiExportMaterialFlows(
-      activeSystem.id, scope, yearStart, yearEnd,
-      buildExportFilename(activeSystem.name, [], 'MFA'),
-    )
+    // Named by the backend: MFA_<scope>_<span>_<system>_<time>.xlsx
+    await apiExportMaterialFlows(activeSystem.id, scope, yearStart, yearEnd)
   },
 
   reset: () => set({ ...INITIAL }),

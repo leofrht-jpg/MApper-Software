@@ -14,7 +14,6 @@ import { useSubsystemStore } from '../../stores/subsystemStore'
 import { useParameterStore } from '../../stores/parameterStore'
 import { useDSMStore } from '../../stores/dsmStore'
 import { exportSubsystemDSM } from '../../api/client'
-import { buildExportFilename } from '../../utils/exportFilename'
 import { DependencyRulesEditor } from './DependencyRulesEditor'
 import { DependentStockCharts } from './DependentStockCharts'
 import { InitialStockPanel } from './InitialStockPanel'
@@ -131,20 +130,15 @@ export function DependentSubsystemView({ subsystemId, activeTab, onTabChange }: 
 
   const nonAgeDims = sub.dimensions.filter((d) => !d.is_age)
 
-  // Primary system id/name for the export (subsystem depends_on == system_id).
+  // Primary system id for the export (subsystem depends_on == system_id).
   const primarySystemId = sub.depends_on ?? activeSystem?.id ?? ''
-  const primaryName = activeSystem?.name ?? 'system'
   const handleExport = async (scope: 'combined' | 'subsystem') => {
     setExportMenuOpen(false)
     if (!result || !primarySystemId) return
     setIsExporting(true)
     try {
-      // Fallback only — the server Content-Disposition (preferred) carries the
-      // canonical scheme; scope (b) makes the subsystem the subject.
-      const fallback = scope === 'combined'
-        ? buildExportFilename(primaryName, [sub.name], 'DSM')
-        : buildExportFilename(sub.name, [], 'DSM')
-      await exportSubsystemDSM(primarySystemId, subsystemId, scope, fallback)
+      // Named by the backend; scope 'subsystem' makes the subsystem the subject.
+      await exportSubsystemDSM(primarySystemId, subsystemId, scope)
     } catch (e) {
       console.error('Subsystem export failed', e)
     } finally {
@@ -331,6 +325,7 @@ export function DependentSubsystemView({ subsystemId, activeTab, onTabChange }: 
           {result && (
             <DependentStockCharts
               result={result}
+              subsystemName={sub.name}
               unitName={sub.unit_name}
               cohortColors={cohortColors}
               collapsedStock={collapsed.stockOverTime}

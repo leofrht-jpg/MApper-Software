@@ -89,16 +89,6 @@ from mapper.models.bom_schemas import (
 _FILENAME_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
-def _sanitize_filename(name: str, fallback: str = "archetype", max_len: int = 100) -> str:
-    """Thin alias for the ONE sanitiser -- see :func:`sanitize_filename_part`.
-
-    Kept as a name so existing call sites read unchanged; the BEHAVIOUR is now
-    shared. This copy used to replace every unsafe character with ``_``, which
-    turned ``Fleet (EU)`` into ``Fleet_EU`` and collided it with ``Fleet EU``.
-    """
-    return sanitize_filename_part(name, fallback, max_len)
-
-
 # ── Folder helpers ───────────────────────────────────────────────────────────
 # Folders are represented as forward-slash paths. They are implicit from any
 # archetype's ``folder`` field plus any empty folders persisted in folders.json.
@@ -141,6 +131,7 @@ def _all_folder_paths(project: str | None = None) -> list[str]:
 
 
 from mapper.api.cohort_export import excel_response
+from mapper.core import export_names as en
 from mapper.core.run_provenance import (
     provenance_rows as _provenance_rows,
     stamp as _run_stamp,
@@ -350,7 +341,7 @@ async def list_archetypes() -> list[ArchetypeSummary]:
 # NOTE: specific /bom/archetypes/<literal> routes MUST be declared before the
 # parameterized {arc_id} route, otherwise FastAPI resolves the literal as an
 # archetype id and returns 404. Forward references are fine — the helpers
-# (_build_multi_export_workbook, _sanitize_filename, etc.) are looked up at
+# (_build_multi_export_workbook, etc.) are looked up at
 # call time, not import time.
 @router.get("/bom/archetypes/export-all")
 async def export_all_archetypes(folder: str | None = None) -> Response:
@@ -366,8 +357,9 @@ async def export_all_archetypes(folder: str | None = None) -> Response:
         raise HTTPException(status_code=404, detail="No archetypes to export in the selected scope.")
     archetypes.sort(key=lambda a: ((a.folder or ""), a.name))
     wb = _build_multi_export_workbook(archetypes)
-    tag = _sanitize_filename(folder.replace("/", "_"), "all") if folder else "all"
-    filename = f"archetypes_{tag}.xlsx"
+    filename = en.export_name(
+        "BOM", folder if folder else f"all {project}", ext="xlsx", fallback="all",
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -1254,7 +1246,7 @@ async def get_cohort_mappings_template(system_id: str) -> Response:
     archetypes = _proj_archetypes(project)
     archetypes_by_id = {arc_id: arc.name for arc_id, arc in archetypes.items()}
     wb = _cohort_template_workbook(sys_def, existing, archetypes_by_id)
-    filename = build_template_filename(sys_def.name, "cohort_mappings", fallback="system")
+    filename = en.template_name("cohort-mappings", sys_def.name, "xlsx")
     return excel_response(wb, filename, kind="data")
 
 
@@ -1741,101 +1733,6 @@ def _short_method_label(method: list[str], among: list | None = None) -> str:
     return display_indicator(method)
 
 
-def sanitize_filename_part(name: str, fallback: str = "file", max_len: int = 100) -> str:
-    """THE sanitiser. One answer to "what is this name as a filename part?".
-
-    There were four. `bom`, `dsm` and `parameters` each defined their own
-    `_sanitize_filename`, and `build_export_filename` had a fourth inline. They
-    agreed on ordinary names and diverged on the interesting ones:
-
-        Fleet (EU)   ->  bom/dsm 'Fleet_EU'   parameters 'Fleet_EU_'   export 'Fleet_(EU)'
-
-    Parentheses are KEPT. They are legal on every filesystem this ships to, and
-    stripping them is lossy -- `Fleet (EU)` and `Fleet EU` are different systems
-    and must not collide. This also preserves `build_export_filename`, already
-    declared "the ONE Excel-export filename scheme", so every existing
-    `_LCA.xlsx` / `_AESA.xlsx` export keeps its name.
-
-    Rules: strip the characters filesystems actually reject (``/ \\ : * ? " < > |``),
-    collapse whitespace runs to a single ``_``, trim leading/trailing ``_``,
-    cap length. Case is PRESERVED -- lowercasing was the subsystem path's habit
-    and made `Fueling Infrastructure` unrecognisable as the entity it names.
-    """
-    import re
-
-    cleaned = re.sub(r'[/\\:*?"<>|]', "", name or "")
-    cleaned = re.sub(r"\s+", "_", cleaned.strip()).strip("_")
-    return (cleaned or fallback)[:max_len]
-
-
-def build_template_filename(
-    entity_name: str,
-    artifact: str,
-    *,
-    suffix: str = "xlsx",
-    template: bool = True,
-    fallback: str = "entity",
-) -> str:
-    """``{Entity_Name}_{artifact}[_template].{suffix}`` -- entity FIRST.
-
-    The same shape systems already produced for cohort mappings
-    (``Car_Fleet_cohort_mappings_template.xlsx``) and that
-    ``build_export_filename`` produces for exports (``Car_Fleet_LCA.xlsx``):
-    name the thing, then say what the file is.
-
-    Subsystems used to reverse it and lowercase the entity
-    (``cohort_mapping_fueling_infrastructure_template.xlsx``), and the DSM
-    system templates put the artifact first (``stock_template_Car_Fleet.xlsx``),
-    so there were THREE conventions across one download menu. This is the one.
-
-    NOT for ``{dimension}_labels.csv`` -- see the exemption in the tests.
-    """
-    return (
-        f"{sanitize_filename_part(entity_name, fallback)}_{artifact}"
-        f"{'_template' if template else ''}.{suffix}"
-    )
-
-
-def build_export_filename(
-    system_name: str,
-    subsystem_names: list[str],
-    domain: str,
-    *,
-    max_base: int = 80,
-) -> str:
-    """The ONE Excel-export filename scheme, shared across every domain:
-
-        ``{system}+{sub1}+{sub2}_{DOMAIN}.xlsx``
-
-    - ``domain`` is a field acronym, exact casing: ``LCA`` (Static Background),
-      ``pLCA`` (Prospective Background), ``AESA``, ``DSM``, ``MFA``.
-    - No subsystems → ``{system}_{DOMAIN}.xlsx``.
-    - Only ``subsystem_names`` that CONTRIBUTED results should be passed (the
-      caller filters); empties are dropped here defensively.
-    - Sanitise: spaces → ``_``; strip ``/ \\ : * ? " < > |``.
-    - If the base (before ``_{DOMAIN}.xlsx``) exceeds ``max_base`` chars it
-      collapses to ``{system}+{N}_subsystems_{DOMAIN}.xlsx``.
-    - No date / timestamp / UUID / scenario count.
-
-    The frontend ``buildExportFilename`` (src/utils/exportFilename.ts) is the
-    byte-for-byte mirror of this — locked by a parity test on shared fixtures.
-    """
-    import re
-
-    def _san(n: str) -> str:
-        n = re.sub(r'[/\\:*?"<>|]', "", n or "")
-        return re.sub(r"\s+", "_", n.strip())
-
-    p = _san(system_name) or "system"
-    subs = [x for x in (_san(s) for s in subsystem_names) if x]
-    if not subs:
-        base = p
-    else:
-        combined = f"{p}+{'+'.join(subs)}"
-        base = combined if len(combined) <= max_base else f"{p}+{len(subs)}_subsystems"
-    return f"{base}_{domain}.xlsx"
-
-
 def contributing_subsystem_names(
     cohort_keys: Iterable[str], system_id: str, project: str,
 ) -> list[str]:
@@ -1845,7 +1742,7 @@ def contributing_subsystem_names(
     ``aggregate_subsystem_results``; the primary system's cohorts carry the
     ``<system_id>::`` prefix (or none). Returns the contributing subsystems'
     display names, sorted by subsystem id, empty when none contributed — so
-    ``build_export_filename`` omits the subsystem segment.
+    the export name carries no ``+Nsub``.
 
     This is the ONE gatherer every export caller (LCA, pLCA, AESA, MFA, …) must
     route through, so the three inconsistent filenames that produced the
@@ -2392,7 +2289,13 @@ async def export_dsm_lca(system_id: str, year: int | None = None) -> Response:
         (ck for r in results for yr in r.years for ck in yr.impact_by_cohort),
         system_id, project,
     )
-    filename = build_export_filename(sys_def.name, _contrib_names, "LCA")
+    filename = en.export_name(
+        "LCA", sys_def.name, extra_subs=len(_contrib_names), ext="xlsx", fallback="system",
+        params=[
+            en.method_count(len({tuple(r.method) for r in results})),
+            None if scope in (None, "", "all") else scope,
+        ],
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -3015,7 +2918,10 @@ async def export_material_flows(
                 cell.number_format = num_fmt
         _auto(ws)
 
-    filename = build_export_filename(sys_def.name, [], "MFA")
+    filename = en.export_name(
+        "MFA", sys_def.name, ext="xlsx", fallback="system",
+        params=[scope, en.span(result.year_start, result.year_end)],
+    )
     return excel_response(wb, filename, kind="data")
 
 
@@ -3261,7 +3167,7 @@ def _build_export_workbook(arc: Archetype) -> Workbook:
 async def export_archetype(arc_id: str) -> Response:
     arc = _get_archetype(arc_id)
     wb = _build_export_workbook(arc)
-    filename = _sanitize_filename(arc.name) + "_bom.xlsx"
+    filename = en.export_name("BOM", arc.name, ext="xlsx", fallback="archetype")
     return excel_response(wb, filename, kind="data")
 
 
@@ -3452,7 +3358,7 @@ async def download_bom_template() -> Response:
     scaling.append(["Formula", "demand = count × scaling_factor × material_quantity"])
     scaling.append(["Cohort key format", "Pipe-delimited concatenation of your DSM dimension labels (e.g. 'Type_A|Class_1' if your system has 'type' and 'class' dimensions)."])
 
-    return excel_response(wb, "mapper_archetypes_template.xlsx", kind="round_trip")
+    return excel_response(wb, en.template_name("BOM", "MApper", "xlsx"), kind="round_trip")
 
 
 class BOMImportResult(BaseModel):

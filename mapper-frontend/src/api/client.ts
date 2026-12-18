@@ -8,7 +8,7 @@
  */
 
 import { recordComputation } from '../stores/carbonStore'
-import { buildExportFilename, buildTemplateFilename } from '../utils/exportFilename'
+import { exportName, serverFilename, templateName } from '../utils/exportName'
 import { downloadBlob } from '../utils/download'
 
 // Backend origin. Standalone web dev defaults to localhost:8000 (unchanged —
@@ -915,14 +915,27 @@ async function uploadFile<T>(path: string, file: File): Promise<T> {
   return res.json()
 }
 
-export async function downloadCSV(path: string, filename: string): Promise<void> {
+/**
+ * Save a file the backend produced, under the name the backend sent.
+ *
+ * The backend names every file it produces (`mapper/core/export_names.py`), so
+ * the frontend never builds a second name for it: the `DEMO_` prefix and the
+ * run's parameters are in the server's name and were lost when a
+ * frontend-built name won. `fallback` is used only if the header is missing.
+ */
+export async function saveResponse(res: Response, fallback: string): Promise<string> {
+  const name = serverFilename(res, fallback)
+  downloadBlob(await res.blob(), name)
+  return name
+}
+
+export async function downloadCSV(path: string, fallback: string): Promise<void> {
   // Send X-Mapper-Project so project-scoped endpoints (e.g. the subsystem
   // stock template on the subsystems router) resolve against the client's
   // declared project even if the backend's bw2 current project drifted.
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader({ method: 'POST' }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, fallback)
 }
 
 // ── Phase 0 functions ─────────────────────────────────────────────────────────
@@ -1012,9 +1025,11 @@ export async function exportProject(
     body: JSON.stringify({ name, mode }),
   }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const safe = name.replace(/[^A-Za-z0-9._-]+/g, '_') || 'project'
-  downloadBlob(blob, `${safe}.${mode === 'full' ? 'full-LICENSED' : 'modelling'}.mapperproj.tar.gz`)
+  // The licence marker is in the server's name: `Project_full-LICENSED_...`.
+  await saveResponse(res, exportName({
+    kind: 'Project', subject: name, params: [mode === 'full' ? 'full-LICENSED' : 'modelling'],
+    ext: 'mapperproj.tar.gz',
+  }))
 }
 
 export async function importProject(file: File): Promise<ProjectResponse> {
@@ -1089,10 +1104,7 @@ export async function exportActivitySelection(
     body: JSON.stringify({ codes, format }),
   }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const date = new Date().toISOString().slice(0, 10)
-  const safeDb = database.replace(/[^A-Za-z0-9._-]+/g, '_')
-  downloadBlob(blob, `activities_${safeDb}_${date}.${format}`)
+  await saveResponse(res, exportName({ kind: 'Activities', subject: database, ext: format }))
 }
 
 export async function getMethods(): Promise<MethodFamily[]> {
@@ -1330,17 +1342,17 @@ export const validateAuthoredExcel = (file: File, name?: string) =>
 export const importAuthoredExcel = (file: File, name?: string) =>
   authoredExcelUpload<AuthoredExcelImportResult>('import', file, name)
 
-async function authoredExcelDownload(path: string, filename: string): Promise<void> {
+async function authoredExcelDownload(path: string, fallback: string): Promise<void> {
   const res = await fetch(`${API_BASE}/authored-databases/${path}`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  downloadBlob(await res.blob(), filename)
+  await saveResponse(res, fallback)
 }
 
 export const downloadAuthoredTemplate = () =>
-  authoredExcelDownload('excel/template', 'mapper_authored_database_template.xlsx')
+  authoredExcelDownload('excel/template', templateName('Authored', 'MApper', 'xlsx'))
 
 export const exportAuthoredDatabase = (name: string) =>
-  authoredExcelDownload(`${encodeURIComponent(name)}/export`, `${name.replace(/[^\w.-]+/g, '_')}_authored.xlsx`)
+  authoredExcelDownload(`${encodeURIComponent(name)}/export`, exportName({ kind: 'Authored', subject: name, ext: 'xlsx' }))
 
 export async function reconcileAuthoredDatabases(): Promise<MaterialisationStatus[]> {
   return request<MaterialisationStatus[]>('/authored-databases/reconcile', { method: 'POST' })
@@ -1825,7 +1837,7 @@ export async function exportMultiProductComparison(
       results_by_case: options.resultsByCase ?? null,
       case_order: options.caseOrder ?? [],
     },
-    buildExportFilename('Multi-item comparison', [], 'LCA'),
+    exportName({ kind: 'Items', subject: result.items[0]?.label, extra: Math.max(0, result.items.length - 1), ext: 'xlsx' }),
   )
 }
 
@@ -1955,7 +1967,6 @@ export async function runContributionAnalysis(
 
 export async function exportContributionAnalysis(
   result: ContributionAnalysisResult,
-  filename: string,
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/lca/contribution-analysis/export`, _withProjectHeader({
     method: 'POST',
@@ -1963,8 +1974,7 @@ export async function exportContributionAnalysis(
     body: JSON.stringify({ result }),
   }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'Contrib', subject: result.target_label, ext: 'xlsx' }))
 }
 
 // ── Multi-year contribution analysis ───────────────────────────────────────
@@ -2080,7 +2090,6 @@ export function subscribeMultiYearProgress(
 
 export async function exportMultiYearContribution(
   result: MultiYearContributionResult,
-  filename: string,
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/lca/contribution-analysis/multi-year/export`, _withProjectHeader({
     method: 'POST',
@@ -2088,13 +2097,11 @@ export async function exportMultiYearContribution(
     body: JSON.stringify({ result }),
   }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'Trajectory', subject: result.target_label, ext: 'xlsx' }))
 }
 
 export async function exportArchetypeLCA(
   results: ArchetypeLCACalculateResult[],
-  filename: string,
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/lca/export-archetype`, _withProjectHeader({
     method: 'POST',
@@ -2102,8 +2109,9 @@ export async function exportArchetypeLCA(
     body: JSON.stringify({ results }),
   }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({
+    kind: 'LCA', subject: results[0]?.archetype_name, extra: Math.max(0, results.length - 1), ext: 'xlsx',
+  }))
 }
 
 // ── DSM endpoints ────────────────────────────────────────────────────────────
@@ -2238,15 +2246,13 @@ export async function getMFAResults(id: string): Promise<SimulationResult> {
 }
 
 export async function downloadStockTemplate(id: string, name: string): Promise<void> {
-  return downloadCSV(`/dsm/systems/${id}/templates/stock`, buildTemplateFilename(name, 'stock', { fallback: 'system' }))
+  return downloadCSV(`/dsm/systems/${id}/templates/stock`, templateName('stock', name, 'xlsx'))
 }
 
 export async function exportMFAResults(systemId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/dsm/systems/${systemId}/export`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const filename = res.headers.get('content-disposition')?.split('filename=')[1]?.replace(/"/g, '') || 'simulation.xlsx'
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'DSM', subject: '', fallback: 'system', ext: 'xlsx' }))
 }
 
 // All-years cohort table export ("Cohorts in {year}" box, exports every year).
@@ -2255,27 +2261,19 @@ export async function exportMFAResults(systemId: string): Promise<void> {
 export async function exportDSMCohorts(systemId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/dsm/systems/${systemId}/cohorts/export`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const filename = res.headers.get('content-disposition')?.split('filename=')[1]?.replace(/"/g, '') || 'cohorts.xlsx'
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'Cohorts', subject: '', fallback: 'system', ext: 'xlsx' }))
 }
 
 // Subsystem DSM (stock/flow) export. scope 'combined' = main system +
-// subsystem; 'subsystem' = subsystem only. Prefers the server-built filename
-// (Content-Disposition) — it carries the shared {system}+{sub}_DSM.xlsx /
-// {sub}_DSM.xlsx scheme the client fallback can't reproduce for scope (b).
+// subsystem; 'subsystem' = subsystem only. The backend names it.
 export async function exportSubsystemDSM(
   systemId: string,
   subsystemId: string,
   scope: 'combined' | 'subsystem',
-  fallbackName: string,
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/dsm/systems/${systemId}/subsystems/${subsystemId}/export?scope=${scope}`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const cd = res.headers?.get('Content-Disposition')
-  const serverName = cd?.match(/filename="?([^"]+)"?/)?.[1]
-  const blob = await res.blob()
-  downloadBlob(blob, serverName || fallbackName)
+  await saveResponse(res, exportName({ kind: 'DSM', subject: '', fallback: 'subsystem', ext: 'xlsx' }))
 }
 
 export interface ImportResult {
@@ -2293,7 +2291,7 @@ export async function importDSMSystem(file: File): Promise<SystemDefinition> {
 }
 
 export async function downloadInflowTemplate(id: string, name: string): Promise<void> {
-  return downloadCSV(`/dsm/systems/${id}/templates/inflows`, buildTemplateFilename(name, 'inflows', { fallback: 'system' }))
+  return downloadCSV(`/dsm/systems/${id}/templates/inflows`, templateName('inflows', name, 'xlsx'))
 }
 
 export async function uploadStockTargets(
@@ -2313,7 +2311,7 @@ export async function uploadOutflows(
 }
 
 export async function downloadOutflowTemplate(id: string, name: string): Promise<void> {
-  return downloadCSV(`/dsm/systems/${id}/templates/outflows`, buildTemplateFilename(name, 'outflows', { fallback: 'system' }))
+  return downloadCSV(`/dsm/systems/${id}/templates/outflows`, templateName('outflows', name, 'xlsx'))
 }
 
 export async function uploadStockAggregate(
@@ -2488,11 +2486,11 @@ export async function simulateScenarios(
 }
 
 export async function downloadStockTargetsTemplate(id: string, name: string): Promise<void> {
-  return downloadCSV(`/dsm/systems/${id}/templates/stock-targets`, buildTemplateFilename(name, 'stock_targets', { fallback: 'system' }))
+  return downloadCSV(`/dsm/systems/${id}/templates/stock-targets`, templateName('stock-targets', name, 'xlsx'))
 }
 
 export async function downloadStockAggregateTemplate(id: string, name: string): Promise<void> {
-  return downloadCSV(`/dsm/systems/${id}/templates/stock-aggregate`, buildTemplateFilename(name, 'stock_aggregate', { fallback: 'system' }))
+  return downloadCSV(`/dsm/systems/${id}/templates/stock-aggregate`, templateName('stock-aggregate', name, 'xlsx'))
 }
 
 // ── Subsystem endpoints ──────────────────────────────────────────────────────
@@ -2577,10 +2575,7 @@ export async function downloadDependencyRulesTemplate(
     _withProjectHeader({ method: 'GET' }),
   )
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
-  const blob = await res.blob()
-  downloadBlob(blob, buildTemplateFilename(subsystemName, 'dependency_rules', {
-    fallback: 'subsystem',
-  }))
+  await saveResponse(res, templateName('dependency-rules', subsystemName, 'xlsx'))
 }
 
 /**
@@ -2670,13 +2665,10 @@ export async function downloadSubsystemStockTemplate(
   subsystemId: string,
   subsystemName = '',
 ): Promise<void> {
-  // Human-readable, entity-first — `{Subsystem}_initial_stock_template.xlsx`,
-  // the same shape a SYSTEM template gets. `downloadCSV` sets `a.download`
-  // unconditionally, so this name wins over the server's Content-Disposition
-  // and has to be built the same way.
+  // CSV content, so `.csv` (it used to be named `.xlsx`, which Excel refused).
   return downloadCSV(
     `/dsm/systems/${systemId}/subsystems/${subsystemId}/stock/template`,
-    buildTemplateFilename(subsystemName, 'initial_stock', { fallback: 'subsystem' }),
+    templateName('initial-stock', subsystemName, 'csv'),
   )
 }
 
@@ -2718,7 +2710,7 @@ export async function downloadSubsystemManualFlowTemplate(
 ): Promise<void> {
   return downloadCSV(
     `/dsm/systems/${systemId}/subsystems/${subsystemId}/manual-${kind}/template`,
-    buildTemplateFilename(name, `manual_${kind}`, { suffix: 'csv', fallback: 'subsystem' }),
+    templateName(`manual-${kind}`, name, 'csv'),
   )
 }
 
@@ -2873,25 +2865,20 @@ export async function getArchetypeValidationReport(
 export async function exportArchetype(arcId: string, name: string): Promise<void> {
   const res = await fetch(`${API_BASE}/bom/archetypes/${arcId}/export`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const safe = (name || 'archetype').replace(/[^A-Za-z0-9._-]+/g, '_')
-  downloadBlob(blob, `${safe}_bom.xlsx`)
+  await saveResponse(res, exportName({ kind: 'BOM', subject: name, fallback: 'archetype', ext: 'xlsx' }))
 }
 
 export async function exportAllArchetypes(folder?: string | null): Promise<void> {
   const q = folder ? `?folder=${encodeURIComponent(folder)}` : ''
   const res = await fetch(`${API_BASE}/bom/archetypes/export-all${q}`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const safe = folder ? folder.replace(/[^A-Za-z0-9._-]+/g, '_') : 'all'
-  downloadBlob(blob, `mapper_archetypes_${safe}.xlsx`)
+  await saveResponse(res, exportName({ kind: 'BOM', subject: folder || 'all', ext: 'xlsx' }))
 }
 
 export async function downloadBOMTemplate(): Promise<void> {
   const res = await fetch(`${API_BASE}/bom/template`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, 'mapper_archetypes_template.xlsx')
+  await saveResponse(res, templateName('BOM', 'MApper', 'xlsx'))
 }
 
 export async function importArchetype(
@@ -3104,7 +3091,7 @@ export async function uploadCohortMappings(
 
 export async function downloadCohortMappingsTemplate(
   systemId: string,
-  filename: string,
+  systemName = '',
 ): Promise<void> {
   const url = `${API_BASE}/dsm/systems/${encodeURIComponent(systemId)}/cohort-mappings/template`
   const res = await fetch(url, _withProjectHeader())
@@ -3112,8 +3099,7 @@ export async function downloadCohortMappingsTemplate(
     const body = await res.text().catch(() => '')
     throw new Error(`Template download failed (${res.status}) ${url}: ${body || '(no body)'}`)
   }
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, templateName('cohort-mappings', systemName, 'xlsx'))
 }
 
 /** Result of validating an uploaded subsystem cohort-mapping .xlsx. Mirrors
@@ -3124,9 +3110,8 @@ export type SubsystemCohortMappingImportResult =
   | { ok: true; mappings: Record<string, SubsystemCohortMapping> }
   | { ok: false; errors: DependencyRuleImportError[] }
 
-/** Native download of the subsystem's populated cohort-mapping Excel template.
- *  Filename follows the shared convention: `{Subsystem}_cohort_mappings_template.xlsx`
- *  — identical in shape to the system-level one. */
+/** Native download of the subsystem's populated cohort-mapping Excel template,
+ *  named by the backend: `TPL-cohort-mappings_<Subsystem>.xlsx`. */
 export async function downloadSubsystemCohortMappingTemplate(
   systemId: string,
   subsystemId: string,
@@ -3137,10 +3122,7 @@ export async function downloadSubsystemCohortMappingTemplate(
     _withProjectHeader({ method: 'GET' }),
   )
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
-  const blob = await res.blob()
-  downloadBlob(blob, buildTemplateFilename(subsystemName, 'cohort_mappings', {
-    fallback: 'subsystem',
-  }))
+  await saveResponse(res, templateName('cohort-mappings', subsystemName, 'xlsx'))
 }
 
 /** Parse + validate an uploaded subsystem cohort-mapping .xlsx (validate-only —
@@ -3197,12 +3179,11 @@ export async function getDSMLCAResult(systemId: string): Promise<DSMLCABatchResu
   return request<DSMLCABatchResult>(`/dsm/systems/${systemId}/dsm-lca`)
 }
 
-export async function exportDSMLCA(systemId: string, filename: string, year?: number | null): Promise<void> {
+export async function exportDSMLCA(systemId: string, year?: number | null): Promise<void> {
   const qs = year != null ? `?year=${year}` : ''
   const res = await fetch(`${API_BASE}/dsm/systems/${systemId}/dsm-lca/export${qs}`, _withProjectHeader({ method: 'POST' }))
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'LCA', subject: '', fallback: 'system', ext: 'xlsx' }))
 }
 
 // ── Material Flows ──────────────────────────────────────────────────────────
@@ -3312,15 +3293,13 @@ export async function exportMaterialFlows(
   scope: string,
   yearStart: number | null,
   yearEnd: number | null,
-  filename: string,
 ): Promise<void> {
   const params = new URLSearchParams({ scope })
   if (yearStart != null) params.set('year_start', String(yearStart))
   if (yearEnd != null) params.set('year_end', String(yearEnd))
   const res = await fetch(`${API_BASE}/dsm/systems/${systemId}/material-flows/export?${params}`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, filename)
+  await saveResponse(res, exportName({ kind: 'MFA', subject: '', fallback: 'system', params: [scope], ext: 'xlsx' }))
 }
 
 // ── WebSocket helper ──────────────────────────────────────────────────────────
@@ -3833,18 +3812,14 @@ export interface ImpactExportBody {
   compare_result?: ImpactAssessmentResult | null
 }
 
-export async function exportImpact(body: ImpactExportBody, filename: string): Promise<void> {
+export async function exportImpact(body: ImpactExportBody): Promise<void> {
   const res = await fetch(`${API_BASE}/impact/export`, _withProjectHeader({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }))
   if (!res.ok) throw new Error(`POST /impact/export failed: ${res.status} ${await res.text()}`)
-  // Prefer server-generated filename from Content-Disposition
-  const cd = res.headers.get('Content-Disposition')
-  const serverName = cd?.match(/filename="?([^"]+)"?/)?.[1]
-  const blob = await res.blob()
-  downloadBlob(blob, serverName || filename)
+  await saveResponse(res, exportName({ kind: 'LCA', subject: '', fallback: 'system', ext: 'xlsx' }))
 }
 
 // Patch 4G — Single-product Impact Assessment exports. Three sibling
@@ -3870,10 +3845,7 @@ async function _downloadXlsx(url: string, body: unknown, fallbackName: string): 
     body: JSON.stringify(body),
   }))
   if (!res.ok) throw new Error(`POST ${url} failed: ${res.status} ${await res.text()}`)
-  const cd = res.headers.get('Content-Disposition')
-  const serverName = cd?.match(/filename="?([^"]+)"?/)?.[1]
-  const blob = await res.blob()
-  downloadBlob(blob, serverName || fallbackName)
+  await saveResponse(res, fallbackName)
 }
 
 // Patch 5K+ — stage-amount provenance (preset + lifetime + resolved amounts),
@@ -3899,7 +3871,7 @@ export async function exportSingleProductStatic(
   await _downloadXlsx(
     `${API_BASE}/impact/export-single-product-static`,
     { archetype_name: archetypeName, scope, scenarios, stage_amounts_meta: stageAmountsMeta ?? null },
-    buildExportFilename(archetypeName, [], 'LCA'),
+    exportName({ kind: 'LCA', subject: archetypeName, ext: 'xlsx' }),
   )
 }
 
@@ -3912,7 +3884,7 @@ export async function exportSingleProductProspective(
   await _downloadXlsx(
     `${API_BASE}/impact/export-single-product-prospective`,
     { archetype_name: archetypeName, scope, runs, stage_amounts_meta: stageAmountsMeta ?? null },
-    buildExportFilename(archetypeName, [], 'pLCA'),
+    exportName({ kind: 'pLCA', subject: archetypeName, ext: 'xlsx' }),
   )
 }
 
@@ -3932,7 +3904,7 @@ export async function exportSingleProductComparison(
       projected_runs: projectedRuns,
       stage_amounts_meta: stageAmountsMeta ?? null,
     },
-    buildExportFilename(`${archetypeName} comparison`, [], 'LCA'),
+    exportName({ kind: 'LCA-vs-pLCA', subject: archetypeName, ext: 'xlsx' }),
   )
 }
 
@@ -4103,8 +4075,7 @@ export async function renameScenario(
 export async function exportParameterTable(): Promise<void> {
   const res = await fetch(`${API_BASE}/parameters/export`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, 'parameters.xlsx')
+  await saveResponse(res, exportName({ kind: 'Params', subject: '', fallback: 'project', ext: 'xlsx' }))
 }
 
 export async function importParameterTable(
@@ -4195,16 +4166,7 @@ export async function validateExpressions(
 export async function downloadParameterTemplate(): Promise<void> {
   const res = await fetch(`${API_BASE}/parameters/template`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  downloadBlob(blob, 'parameters_template.xlsx')
-}
-
-export async function exportParameterSet(setId: string, name: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/parameters/sets/${encodeURIComponent(setId)}/export`, _withProjectHeader())
-  if (!res.ok) throw new Error(await res.text())
-  const blob = await res.blob()
-  const safe = (name || 'parameters').replace(/[^A-Za-z0-9._-]+/g, '_')
-  downloadBlob(blob, `${safe}.xlsx`)
+  await saveResponse(res, templateName('Params', 'MApper', 'xlsx'))
 }
 
 export async function importParameterSet(
@@ -4719,7 +4681,6 @@ export async function computeAESA(body: AESAComputeBody): Promise<AESAComputeRes
 export async function exportAESA(
   config: AESAConfiguration,
   result: AESAComputeResult,
-  filename: string,
   displayedIndicators?: string[] | null,
   sourceName?: string | null,
 ): Promise<{ path: string | null }> {
@@ -4767,7 +4728,11 @@ export async function exportAESA(
       sensitivity: filteredSensitivity,
     }
   }
-  const body = { config, result: payloadResult, source_name: sourceName ?? null }
+  // `selection` only names the file: `AESA_visible_...` or `AESA_all_...`.
+  const body = {
+    config, result: payloadResult, source_name: sourceName ?? null,
+    selection: displayedIndicators ? 'visible' : 'all',
+  }
   if (isPackagedDesktop()) {
     const saved = await request<{ path: string; bytes: number }>(
       '/aesa/export/save', { method: 'POST', body: JSON.stringify(body) },
@@ -4780,14 +4745,9 @@ export async function exportAESA(
     body: JSON.stringify(body),
   }))
   if (!res.ok) throw new Error(`POST /aesa/export failed: ${res.status} ${await res.text()}`)
-  // Prefer the backend's Content-Disposition filename — it names any
-  // contributing dependent subsystem (the SR numerator sums primary +
-  // subsystem impacts), which the client-passed `filename` fallback can't
-  // know. Same server-name preference as exportImpact.
-  const cd = res.headers?.get('Content-Disposition')
-  const serverName = cd?.match(/filename="?([^"]+)"?/)?.[1]
-  const blob = await res.blob()
-  downloadBlob(blob, serverName || filename)
+  // The backend names it, including any contributing dependent subsystem
+  // (the SR numerator sums primary + subsystem impacts).
+  await saveResponse(res, exportName({ kind: 'AESA', subject: sourceName, fallback: 'system', ext: 'xlsx' }))
   return { path: null }
 }
 
@@ -4951,9 +4911,7 @@ export async function downloadSystemLogs(): Promise<LogSaveResult> {
   }
   const res = await fetch(`${API_BASE}/system/logs/export`, _withProjectHeader())
   if (!res.ok) throw new Error(await res.text())
-  const stamp = new Date().toISOString().slice(0, 10)
-  const blob = await res.blob()
-  downloadBlob(blob, `mapper_logs_${stamp}.txt`)
+  await saveResponse(res, exportName({ kind: 'Logs', subject: 'MApper', ext: 'txt' }))
   return { path: null }
 }
 
@@ -5233,13 +5191,7 @@ async function _downloadPreferringServerName(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(init))
   if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`)
-  const served = res.headers
-    .get('content-disposition')
-    ?.split('filename=')[1]
-    ?.replace(/"/g, '')
-    ?.trim()
-  const blob = await res.blob()
-  downloadBlob(blob, served || fallback)
+  await saveResponse(res, fallback)
 }
 
 
@@ -5271,7 +5223,7 @@ export async function exportAESAConfig(config: AESAConfigExportInput): Promise<v
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config),
     },
-    'AESA_configuration_AESACFG.xlsx',
+    exportName({ kind: 'AESA-config', subject: config.name, fallback: 'AESA', ext: 'xlsx' }),
   )
 }
 
@@ -5490,8 +5442,8 @@ export async function getPedigreeCoverage(
   return request(`/lca/material-pedigree/coverage?${q.toString()}`)
 }
 
-/** Monte Carlo results as an Excel workbook. Filename comes from the shared
- *  scheme with the MC domain token, mirroring `build_export_filename`. */
+/** Monte Carlo results as an Excel workbook, named by the backend
+ *  (`MC_<N>it_<M>m_<archetype>_<time>.xlsx`). */
 export async function exportMonteCarlo(
   result: MonteCarloResult,
   coverage: PedigreeCoverage | null,
@@ -5499,7 +5451,7 @@ export async function exportMonteCarlo(
   await _downloadXlsx(
     `${API_BASE}/lca/monte-carlo/export`,
     { result, coverage },
-    buildExportFilename(result.archetype_name, [], 'MC'),
+    exportName({ kind: 'MC', subject: result.archetype_name, params: [`${result.n_iterations}it`], ext: 'xlsx' }),
   )
 }
 
@@ -5574,7 +5526,11 @@ export async function exportMonteCarloMulti(result: MonteCarloMultiResult): Prom
   await _downloadXlsx(
     `${API_BASE}/lca/monte-carlo/multi/export`,
     { result },
-    buildExportFilename(names[0] ?? 'comparison', names.slice(1), 'MC'),
+    // The other items are "+N": archetypes, never "subsystems".
+    exportName({
+      kind: 'MC', subject: names[0], params: [`${result.n_iterations}it`, 'paired'],
+      extra: Math.max(0, names.length - 1), ext: 'xlsx',
+    }),
   )
 }
 

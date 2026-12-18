@@ -58,6 +58,7 @@ from mapper.models.parameter_schemas import (
 
 
 from mapper.api.cohort_export import excel_response
+from mapper.core import export_names as en
 
 
 router = APIRouter(prefix="/parameters", tags=["parameters"])
@@ -443,28 +444,18 @@ def _build_workbook(table: ParameterTable | None) -> Workbook:
     return wb
 
 
-def _sanitize_filename(name: str, fallback: str = "parameters", max_len: int = 100) -> str:
-    """Thin alias for the ONE sanitiser -- see bom.sanitize_filename_part.
-
-    Kept as a name so existing call sites read unchanged; the BEHAVIOUR is
-    now shared. Three copies used to disagree on `Fleet (EU)`.
-    """
-    from mapper.api.bom import sanitize_filename_part
-
-    return sanitize_filename_part(name, fallback, max_len)
-
-
 @router.get("/template")
 async def download_template() -> Response:
     wb = _build_workbook(None)
-    return excel_response(wb, "parameters_template.xlsx", kind="round_trip")
+    return excel_response(wb, en.template_name("Params", "MApper", "xlsx"), kind="round_trip")
 
 
 @router.get("/export")
 async def export_table() -> Response:
     table = _table_for()
     wb = _build_workbook(table)
-    return excel_response(wb, "parameters.xlsx", kind="data")
+    filename = en.export_name("Params", _current_project(), ext="xlsx", fallback="project")
+    return excel_response(wb, filename, kind="data")
 
 
 @router.post(

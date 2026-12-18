@@ -6,8 +6,6 @@
 # © Copyright 2026 Technical University of Denmark
 # Lead developer: Leonardo Ferhati
 
-import datetime
-import re
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
@@ -32,7 +30,8 @@ from mapper.models.schemas import (
     MethodFamily,
 )
 
-from mapper.api.cohort_export import active_project_is_demo, excel_response_from_bytes
+from mapper.api.cohort_export import download_response, excel_response_from_bytes
+from mapper.core import export_names as en
 
 
 router = APIRouter()
@@ -119,9 +118,7 @@ async def export_selection(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    date_tag = datetime.date.today().isoformat()
-    safe_db = re.sub(r"[^A-Za-z0-9._-]+", "_", database_name) or "db"
-    filename = f"activities_{safe_db}_{date_tag}.{fmt}"
+    filename = en.export_name("Activities", database_name, ext=fmt, fallback="database")
 
     if fmt == "xlsx":
         # Shared exit: a demo export gets the in-workbook warning and the
@@ -132,12 +129,8 @@ async def export_selection(
     # re-importable and a banner line would occupy the header row and break
     # parsing. In a demo project the activity names it contains already carry
     # the "(FICTIONAL DATA)" suffix.
-    if active_project_is_demo() and not filename.startswith("DEMO_"):
-        filename = f"DEMO_{filename}"
-    return Response(
-        content=build_selection_csv(rows),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    return download_response(
+        build_selection_csv(rows), filename, media_type="text/csv; charset=utf-8",
     )
 
 

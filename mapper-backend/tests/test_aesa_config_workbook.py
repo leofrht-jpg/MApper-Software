@@ -517,7 +517,9 @@ def test_export_accepts_an_unsaved_draft():
         r = c.post("/api/aesa/config/export", json=_draft_body())
         assert r.status_code == 200, r.text
         assert r.content[:2] == b"PK", "not a valid xlsx"
-        assert "My_AESA_config_AESACFG.xlsx" in r.headers["content-disposition"]
+        import re
+        assert re.search(r'filename="AESA-config_My-AESA-config_\d{8}-\d{4}\.xlsx"',
+                         r.headers["content-disposition"])
 
 
 def test_export_needs_nothing_but_a_name():

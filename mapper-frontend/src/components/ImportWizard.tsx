@@ -30,6 +30,7 @@ import { downloadBlob } from '../utils/download'
 import { renamedFlowsCsv } from '../utils/renamedFlowsCsv'
 import { useProjectStore } from '../stores/projectStore'
 import { IDENTIFIER_INPUT_PROPS } from './ui/identifierInput'
+import { browserExportName } from '../utils/browserExportName'
 
 type Method = 'local' | 'credentials' | null
 
@@ -714,7 +715,7 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, textAlign: 'left', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
                   <span>{summary.flows_renamed.toLocaleString()} flows matched by UUID despite a different name or unit</span>
                   <Button variant="secondary" size="sm" data-testid="import-renamed-flows-download"
-                    onClick={() => downloadBlob(new Blob([renamedFlowsCsv(summary.renamed_flows ?? [])], { type: 'text/csv' }), 'renamed_biosphere_flows.csv')}>
+                    onClick={() => downloadBlob(new Blob([renamedFlowsCsv(summary.renamed_flows ?? [])], { type: 'text/csv' }), browserExportName({ kind: 'Bio-renamed', subject: targetName, fallback: 'database', ext: 'csv' }))}>
                     <Download size={14} /> Download list
                   </Button>
                 </div>

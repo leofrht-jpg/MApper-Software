@@ -26,6 +26,7 @@ single ``contributing_subsystem_names`` gatherer (bom.py). These tests lock:
 from __future__ import annotations
 
 import asyncio
+import re
 import types
 
 from openpyxl import load_workbook
@@ -98,13 +99,14 @@ def _dsmlca(impact_by_cohort: dict[str, float]) -> DSMLCAResult:
 def test_plca_single_caller_gathers_subsystem(monkeypatch):
     # `_contrib_subsystem_names` is what the single/paired/multi-DSM/multi-param
     # PROJECTED export branches call. A projected result with subsystem cohorts
-    # yields the subsystem → filename would be `{sys}+{sub}_pLCA.xlsx`.
+    # yields the subsystem -> the name carries `Car-Fleet+1sub`.
     _patch_subs(monkeypatch)
     results = [_dsmlca({f"{SYS_ID}::BEV-LFP|SUV": 100.0, f"{SUB_ID}::CNG Station|Default": 20.0})]
     names = _contrib_subsystem_names(results, SYS_ID, "test")
     assert names == [SUB_NAME]
-    assert bom_api.build_export_filename("Car Fleet", names, "pLCA") == \
-        "Car_Fleet+Fueling_Infrastructure_pLCA.xlsx"
+    from mapper.core.export_names import export_name
+    assert export_name("pLCA", "Car Fleet", extra_subs=len(names), ext="xlsx", timestamp=False) == \
+        "pLCA_Car-Fleet+1sub.xlsx"
 
 
 def test_plca_multi_lci_inline_gathers_subsystem(monkeypatch):
@@ -163,7 +165,7 @@ def _run_aesa_export(body):
 
 def _filename_of(resp) -> str:
     cd = resp.headers["Content-Disposition"]
-    return cd.split('filename="', 1)[1].rstrip('"')
+    return cd.split('filename="', 1)[1].split('"', 1)[0]
 
 
 def test_aesa_export_names_contributing_subsystem(monkeypatch):
@@ -172,7 +174,7 @@ def test_aesa_export_names_contributing_subsystem(monkeypatch):
     monkeypatch.setattr(aesa_api, "_current_project", lambda: "test")
     body = _aesa_body({f"{SYS_ID}::BEV-LFP|SUV": 6.0e9, f"{SUB_ID}::CNG Station|Default": 1.0e9})
     resp = _run_aesa_export(body)
-    assert _filename_of(resp) == "Car_Fleet+Fueling_Infrastructure_AESA.xlsx"
+    assert re.fullmatch(r"AESA_2030_Car-Fleet\+1sub_\d{8}-\d{4}\.xlsx", _filename_of(resp))
     # Workbook is still a valid xlsx.
     load_workbook(__import__("io").BytesIO(resp.body))
 
@@ -183,4 +185,4 @@ def test_aesa_export_omits_subsystem_when_only_primary(monkeypatch):
     monkeypatch.setattr(aesa_api, "_current_project", lambda: "test")
     body = _aesa_body({f"{SYS_ID}::BEV-LFP|SUV": 6.0e9})
     resp = _run_aesa_export(body)
-    assert _filename_of(resp) == "Car_Fleet_AESA.xlsx"
+    assert re.fullmatch(r"AESA_2030_Car-Fleet_\d{8}-\d{4}\.xlsx", _filename_of(resp))

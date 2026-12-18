@@ -248,7 +248,7 @@ export function SingleProductComparisonPanel({ archetypeId }: Props) {
                   projectedRuns={projectedRuns}
                   activeMethodKey={chartMethodKey}
                   format={valueFormat}
-                  filenameBase={staticResult.archetype_name.replace(/\s+/g, '_').toLowerCase()}
+                  filenameBase={{ subject: staticResult.archetype_name }}
                   methodSelector={
                     <MethodSelector
                       methods={staticResult.results.map((r) => ({
@@ -266,7 +266,7 @@ export function SingleProductComparisonPanel({ archetypeId }: Props) {
                   projectedRuns={projectedRuns}
                   activeMethodKey={chartMethodKey}
                   format={valueFormat}
-                  filenameBase={staticResult.archetype_name.replace(/\s+/g, '_').toLowerCase()}
+                  filenameBase={{ subject: staticResult.archetype_name }}
                 />
               </>
             )}

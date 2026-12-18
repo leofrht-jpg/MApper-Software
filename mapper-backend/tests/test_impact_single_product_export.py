@@ -437,7 +437,7 @@ class TestExportRoutes:
         resp = client.post("/api/impact/export-single-product-static", json=body)
         assert resp.status_code == 200
         assert "spreadsheetml" in resp.headers["content-type"]
-        assert resp.headers["content-disposition"].endswith('_LCA.xlsx"')  # shared scheme: {archetype}_LCA.xlsx
+        assert 'filename="LCA_' in resp.headers["content-disposition"]
         # Round-trip the body bytes through openpyxl.
         wb = load_workbook(io.BytesIO(resp.content))
         assert "Configuration" in wb.sheetnames
@@ -465,7 +465,7 @@ class TestExportRoutes:
         }
         resp = client.post("/api/impact/export-single-product-prospective", json=body)
         assert resp.status_code == 200
-        assert resp.headers["content-disposition"].endswith('_pLCA.xlsx"')  # {archetype}_pLCA.xlsx
+        assert 'filename="pLCA_' in resp.headers["content-disposition"]
 
     def test_comparison_route_400s_on_empty_runs(self):
         client = TestClient(app)
@@ -493,4 +493,4 @@ class TestExportRoutes:
         }
         resp = client.post("/api/impact/export-single-product-comparison", json=body)
         assert resp.status_code == 200
-        assert resp.headers["content-disposition"].endswith('_comparison_LCA.xlsx"')  # {archetype}_comparison_LCA.xlsx
+        assert 'filename="LCA-vs-pLCA_' in resp.headers["content-disposition"]

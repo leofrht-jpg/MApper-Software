@@ -155,19 +155,31 @@ describe('ChartExportButton — legend export (Patch 4I)', () => {
 })
 
 describe('chartExport buildFilename mode discriminator', () => {
-  it('appends _chart for mode="chart"', () => {
-    expect(chartExport.buildFilename('foo', 'png', 2, 'chart')).toBe('mapper_foo_chart@2x.png')
+  // FIG-<chart>_<params>[_chart|_legend]_<Subject>_<YYYYMMDD-HHMM>[@Nx].<ext>
+  const NAME = { chart: 'foo', params: ['climate change'], subject: 'Car Fleet' }
+  const TS = '\\d{8}-\\d{4}'
+
+  it('adds the chart parameter for mode="chart"', () => {
+    expect(chartExport.buildFilename(NAME, 'png', 2, 'chart'))
+      .toMatch(new RegExp(`^FIG-foo_climate-change_chart_Car-Fleet_${TS}@2x\\.png$`))
   })
 
-  it('appends _legend for mode="legend"', () => {
-    expect(chartExport.buildFilename('foo', 'png', 2, 'legend')).toBe('mapper_foo_legend@2x.png')
+  it('adds the legend parameter for mode="legend"', () => {
+    expect(chartExport.buildFilename(NAME, 'png', 2, 'legend'))
+      .toMatch(new RegExp(`^FIG-foo_climate-change_legend_Car-Fleet_${TS}@2x\\.png$`))
   })
 
-  it('omits suffix for mode="combined" (chart + legend default)', () => {
-    expect(chartExport.buildFilename('foo', 'png', 2, 'combined')).toBe('mapper_foo@2x.png')
+  it('adds nothing for mode="combined" (chart + legend default)', () => {
+    expect(chartExport.buildFilename(NAME, 'png', 2, 'combined'))
+      .toMatch(new RegExp(`^FIG-foo_climate-change_Car-Fleet_${TS}@2x\\.png$`))
   })
 
-  it('omits suffix when mode is undefined (legacy single-mode callers)', () => {
-    expect(chartExport.buildFilename('foo', 'png', 2)).toBe('mapper_foo@2x.png')
+  it('adds nothing when mode is undefined, and jpeg is written .jpg', () => {
+    expect(chartExport.buildFilename(NAME, 'jpeg', 3))
+      .toMatch(new RegExp(`^FIG-foo_climate-change_Car-Fleet_${TS}@3x\\.jpg$`))
+  })
+
+  it('a vector format gets no scale suffix', () => {
+    expect(chartExport.buildFilename(NAME, 'svg', 2)).toMatch(new RegExp(`^FIG-foo_climate-change_Car-Fleet_${TS}\\.svg$`))
   })
 })

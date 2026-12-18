@@ -22,13 +22,15 @@ interface Props {
    *  dashboard's "Selected year" card are ONE control: both write it. */
   year?: number | null
   onYearChange?: (year: number) => void
+  /** The system or single product, for the chart's file name. */
+  exportSubject?: string
 }
 
 const PRINCIPLES: SharingPrincipleId[] = ['EpC', 'IN', 'AGR', 'LA', 'AR']
 
 const MULTI_D_COLOR = '#A78BFA'
 
-export function BoxPlotView({ result, year: yearProp, onYearChange }: Props) {
+export function BoxPlotView({ result, year: yearProp, onYearChange, exportSubject }: Props) {
   const years = useMemo(() => {
     const s = new Set<number>()
     for (const r of result.results) s.add(r.year)
@@ -109,7 +111,7 @@ export function BoxPlotView({ result, year: yearProp, onYearChange }: Props) {
         <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
           Multi-D vs uniform sharing principles: SR distribution per boundary
         </div>
-        <ChartExportButton chartRef={boxRef} legendRef={legendRef} filename={`aesa_boxplot_${year}`} />
+        <ChartExportButton chartRef={boxRef} legendRef={legendRef} filename={{ chart: 'aesa-boxplot', params: [year], subject: exportSubject }} />
       </div>
 
       {years.length > 1 && (

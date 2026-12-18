@@ -444,10 +444,10 @@ def test_endpoint_produces_xlsx_filename_with_date() -> None:
     response = asyncio.run(post_export_multi_product(body))
     date_tag = datetime.date.today().isoformat()
     cd = response.headers["content-disposition"]
-    # Shared scheme: product-scoped, no date → Multi-item_comparison_LCA.xlsx
-    assert "Multi-item_comparison_LCA.xlsx" in cd
+    # Kind Items, first item as the subject, local timestamp (no ISO date).
+    import re
+    assert re.search(r'filename="Items_\d+m_X_\d{8}-\d{4}\.xlsx"', cd), cd
     assert date_tag not in cd
-    assert cd.endswith('.xlsx"')
 
 
 # ── Imports needed for Font (used in builder) ──────────────────────

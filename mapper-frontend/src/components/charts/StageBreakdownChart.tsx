@@ -26,6 +26,7 @@ interface MethodRow {
 }
 
 import { methodKey, methodPath } from '../../utils/methodLabels'
+import { chartName, type ChartSubject } from './chartExport'
 
 interface Props {
   // Patch 4B — per-method × per-stage subtotal of impact (scope=all only).
@@ -34,7 +35,7 @@ interface Props {
   methods: MethodRow[]
   format: NumberFormatterAPI
   // Used as part of the chart export filename suffix.
-  filenameBase: string
+  filenameBase: ChartSubject
   /**
    * Which sensitivity case these subtotals belong to.
    *
@@ -115,7 +116,7 @@ export function StageBreakdownChart({ stageBreakdown, methods, format, filenameB
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <NumberFormatControl settings={format.settings} onChange={format.setSettings} />
-          <ChartExportButton rasterOnly chartRef={chartRef} filename={`single_product_stage_breakdown_${filenameBase}${caseLabel ? `_${caseLabel.replace(/\s+/g, '_').toLowerCase()}` : ''}`} />
+          <ChartExportButton rasterOnly chartRef={chartRef} filename={chartName('stages', filenameBase, caseLabel)} />
         </div>
       </div>
 

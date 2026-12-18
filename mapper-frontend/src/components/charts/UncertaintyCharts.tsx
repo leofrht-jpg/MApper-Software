@@ -14,6 +14,7 @@ import { ChartExportButton } from './ChartExportButton'
 import { ChartExportContainer } from './ChartExportContainer'
 import { NumberFormatControl } from './NumberFormatControl'
 import { useNumberFormatter } from './numberFormat'
+import { chartName, type ChartSubject } from './chartExport'
 
 /** Deterministic marker, distinct from the distribution fill so the two never
  *  read as the same quantity. */
@@ -26,7 +27,7 @@ const PARAM_COLOR = '#A78BFA'
 
 interface BoxProps {
   distributions: ArchetypeLCAMethodDistribution[]
-  filenameBase: string
+  filenameBase: ChartSubject
 }
 
 /**
@@ -80,7 +81,7 @@ export function UncertaintyBoxPlot({ distributions, filenameBase }: BoxProps) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 8 }}>
-        <ChartExportButton chartRef={chartRef} filename={`uncertainty_boxplot_${filenameBase}`} />
+        <ChartExportButton chartRef={chartRef} filename={chartName('mc-boxplot', filenameBase)} />
       </div>
       <ChartExportContainer ref={chartRef}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Uncertainty by indicator" data-chart-export-target>
@@ -146,7 +147,7 @@ export function UncertaintyBoxPlot({ distributions, filenameBase }: BoxProps) {
 
 interface HistProps {
   distribution: ArchetypeLCAMethodDistribution
-  filenameBase: string
+  filenameBase: ChartSubject
 }
 
 export function UncertaintyHistogram({ distribution, filenameBase }: HistProps) {
@@ -184,7 +185,7 @@ export function UncertaintyHistogram({ distribution, filenameBase }: HistProps) 
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 8 }}>
         <NumberFormatControl settings={fmt.settings} onChange={fmt.setSettings} />
-        <ChartExportButton chartRef={chartRef} filename={`uncertainty_histogram_${filenameBase}`} />
+        <ChartExportButton chartRef={chartRef} filename={chartName('mc-histogram', filenameBase)} />
       </div>
       <ChartExportContainer ref={chartRef}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Distribution of sampled scores" data-chart-export-target>
@@ -233,7 +234,7 @@ export function UncertaintyHistogram({ distribution, filenameBase }: HistProps) 
 
 interface VarProps {
   contributors: VarianceContributor[]
-  filenameBase: string
+  filenameBase: ChartSubject
 }
 
 /**
@@ -269,7 +270,7 @@ export function VarianceContributionBar({ contributors, filenameBase }: VarProps
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-        <ChartExportButton chartRef={chartRef} filename={`uncertainty_variance_${filenameBase}`} />
+        <ChartExportButton chartRef={chartRef} filename={chartName('mc-variance', filenameBase)} />
       </div>
       <ChartExportContainer ref={chartRef}>
         <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Contribution to variance" data-chart-export-target>

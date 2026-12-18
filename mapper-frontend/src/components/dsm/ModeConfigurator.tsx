@@ -294,7 +294,7 @@ export function ModeConfigurator({ onClose }: ModeConfiguratorProps) {
                     <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
                       <ChartExportButton
                         chartRef={survivalChartRef}
-                        filename={`dsm_survival_preview_k${shape}_lambda${scale}`}
+                        filename={{ chart: 'survival', params: [`k${shape}`, `lambda${scale}`], subject: activeSystem?.name }}
                       />
                     </div>
                     <ChartExportContainer ref={survivalChartRef} style={{ height: 200 }}>

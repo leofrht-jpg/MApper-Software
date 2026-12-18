@@ -1,0 +1,326 @@
+{
+ "_comment": "Shared by mapper-backend/tests/test_export_names.py and mapper-frontend/tests/exportName.test.ts. Both helpers must produce exactly these names. 'now' is local time.",
+ "now": "2026-12-18T15:30:00",
+ "slug": [
+  {
+   "case": "en dash",
+   "in": "V2 FH – 77 kWh – 1 vkm",
+   "out": "V2-FH-77-kWh-1-vkm"
+  },
+  {
+   "case": "hyphen spaced",
+   "in": "V2 FH - 77 kWh - 1 vkm",
+   "out": "V2-FH-77-kWh-1-vkm"
+  },
+  {
+   "case": "curly quotes",
+   "in": "“Quoted” ‘name’",
+   "out": "Quoted-name"
+  },
+  {
+   "case": "l with stroke",
+   "in": "Łódź fleet",
+   "out": "Lodz-fleet"
+  },
+  {
+   "case": "c with caron",
+   "in": "Čeština systém",
+   "out": "Cestina-system"
+  },
+  {
+   "case": "CJK mixed",
+   "in": "東京 Fleet",
+   "out": "Fleet"
+  },
+  {
+   "case": "CJK only",
+   "in": "電池",
+   "out": "unnamed"
+  },
+  {
+   "case": "parentheses",
+   "in": "Fleet (EU)",
+   "out": "Fleet-EU"
+  },
+  {
+   "case": "Windows reserved",
+   "in": "a/b:c*d?e\"f<g>h|i",
+   "out": "a-b-c-d-e-f-g-h-i"
+  },
+  {
+   "case": "comma and percent",
+   "in": "Enclosure, 75 % recycled polycarbonate (worked example)",
+   "out": "Enclosure-75-recycled-polycarbonate"
+  },
+  {
+   "case": "o slash, ae, sharp s",
+   "in": "Søren Æble Straße",
+   "out": "Soren-AEble-Strasse"
+  },
+  {
+   "case": "empty",
+   "in": "",
+   "out": "unnamed"
+  },
+  {
+   "case": "only separators",
+   "in": "  --  ",
+   "out": "unnamed"
+  },
+  {
+   "case": "dots kept",
+   "in": "ecoinvent-3.10-cutoff",
+   "out": "ecoinvent-3.10-cutoff"
+  },
+  {
+   "case": "over 40 characters",
+   "in": "A very long archetype name that clearly exceeds forty characters",
+   "out": "A-very-long-archetype-name-that-clearly"
+  },
+  {
+   "case": "field separators",
+   "in": "x_y+z",
+   "out": "x-y-z"
+  },
+  {
+   "case": "leading dots",
+   "in": ".hidden.",
+   "out": "hidden"
+  }
+ ],
+ "export_name": [
+  {
+   "case": "MC single",
+   "args": {
+    "kind": "MC",
+    "subject": "V2 FH - 77 kWh - 1 vkm",
+    "params": [
+     "1000it",
+     "25m"
+    ],
+    "ext": "xlsx"
+   },
+   "out": "MC_1000it_25m_V2-FH-77-kWh-1-vkm_20261218-1530.xlsx"
+  },
+  {
+   "case": "MC paired, several subjects",
+   "args": {
+    "kind": "MC",
+    "subject": "V2 FH - 77 kWh - 1 vkm",
+    "params": [
+     "1000it",
+     "25m",
+     "paired"
+    ],
+    "extra": 3,
+    "ext": "xlsx"
+   },
+   "out": "MC_1000it_25m_paired_V2-FH-77-kWh-1-vkm+3_20261218-1530.xlsx"
+  },
+  {
+   "case": "subsystems",
+   "args": {
+    "kind": "LCA",
+    "subject": "Car Fleet",
+    "params": [
+     "25m"
+    ],
+    "extraSubs": 1,
+    "ext": "xlsx"
+   },
+   "out": "LCA_25m_Car-Fleet+1sub_20261218-1530.xlsx"
+  },
+  {
+   "case": "demo mode",
+   "args": {
+    "kind": "LCA",
+    "subject": "Car Fleet",
+    "params": [
+     "25m"
+    ],
+    "extraSubs": 1,
+    "ext": "xlsx",
+    "demo": true
+   },
+   "out": "DEMO_LCA_25m_Car-Fleet+1sub_20261218-1530.xlsx"
+  },
+  {
+   "case": "empty subject",
+   "args": {
+    "kind": "LCA",
+    "subject": "",
+    "params": [
+     "25m"
+    ],
+    "ext": "xlsx"
+   },
+   "out": "LCA_25m_unnamed_20261218-1530.xlsx"
+  },
+  {
+   "case": "empty subject with fallback",
+   "args": {
+    "kind": "AESA-config",
+    "subject": "",
+    "ext": "xlsx",
+    "fallback": "AESA"
+   },
+   "out": "AESA-config_AESA_20261218-1530.xlsx"
+  },
+  {
+   "case": "en dash in subject",
+   "args": {
+    "kind": "LCA",
+    "subject": "V2_FH_–_77_kWh",
+    "params": [
+     "1m"
+    ],
+    "ext": "xlsx"
+   },
+   "out": "LCA_1m_V2-FH-77-kWh_20261218-1530.xlsx"
+  },
+  {
+   "case": "CJK subject",
+   "args": {
+    "kind": "BOM",
+    "subject": "電池パック",
+    "ext": "xlsx"
+   },
+   "out": "BOM_unnamed_20261218-1530.xlsx"
+  },
+  {
+   "case": "skipped params",
+   "args": {
+    "kind": "pLCA",
+    "subject": "Car Fleet",
+    "params": [
+     "REMIND-SSP2-NPi",
+     null,
+     "",
+     "2025-2050",
+     "25m"
+    ],
+    "ext": "xlsx"
+   },
+   "out": "pLCA_REMIND-SSP2-NPi_2025-2050_25m_Car-Fleet_20261218-1530.xlsx"
+  },
+  {
+   "case": "subject over 40",
+   "args": {
+    "kind": "Authored",
+    "subject": "A very long archetype name that clearly exceeds forty characters",
+    "ext": "xlsx"
+   },
+   "out": "Authored_A-very-long-archetype-name-that-clearly_20261218-1530.xlsx"
+  },
+  {
+   "case": "whole name over 120",
+   "args": {
+    "kind": "LCA",
+    "subject": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "params": [
+     "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+     "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+     "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+    ],
+    "ext": "xlsx"
+   },
+   "out": "LCA_ppppppppppppp_qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq_rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr_x_20261218-1530.xlsx"
+  },
+  {
+   "case": "compound extension",
+   "args": {
+    "kind": "Project",
+    "subject": "MAp-test",
+    "params": [
+     "full-LICENSED"
+    ],
+    "ext": "mapperproj.tar.gz"
+   },
+   "out": "Project_full-LICENSED_MAp-test_20261218-1530.mapperproj.tar.gz"
+  },
+  {
+   "case": "chart raster suffix",
+   "args": {
+    "kind": "FIG-mc-histogram",
+    "subject": "V2 FH",
+    "params": [
+     "1000it",
+     "climate change"
+    ],
+    "ext": "png",
+    "suffix": "@2x"
+   },
+   "out": "FIG-mc-histogram_1000it_climate-change_V2-FH_20261218-1530@2x.png"
+  },
+  {
+   "case": "no timestamp",
+   "args": {
+    "kind": "Logs",
+    "subject": "MApper",
+    "ext": "txt",
+    "timestamp": false
+   },
+   "out": "Logs_MApper.txt"
+  }
+ ],
+ "template_name": [
+  {
+   "case": "initial stock csv",
+   "args": {
+    "artifact": "initial-stock",
+    "subject": "Fueling Infrastructure",
+    "ext": "csv"
+   },
+   "out": "TPL-initial-stock_Fueling-Infrastructure.csv"
+  },
+  {
+   "case": "demo template",
+   "args": {
+    "artifact": "stock",
+    "subject": "Car Fleet",
+    "ext": "xlsx",
+    "demo": true
+   },
+   "out": "DEMO_TPL-stock_Car-Fleet.xlsx"
+  },
+  {
+   "case": "no subject",
+   "args": {
+    "artifact": "BOM",
+    "subject": "",
+    "ext": "xlsx"
+   },
+   "out": "TPL-BOM_MApper.xlsx"
+  }
+ ],
+ "invalid_kinds": [
+  "Foo",
+  "lca",
+  "FIG-",
+  "TPL_x",
+  ""
+ ],
+ "method_short": [
+  {
+   "case": "EF tuple",
+   "in": [
+    "EF v3.1",
+    "climate change",
+    "global warming potential (GWP100)"
+   ],
+   "out": "climate change"
+  },
+  {
+   "case": "single element",
+   "in": [
+    "IPCC 2021"
+   ],
+   "out": "IPCC 2021"
+  },
+  {
+   "case": "empty",
+   "in": [],
+   "out": null
+  }
+ ]
+}

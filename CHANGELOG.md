@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Changed
+
+- pLCA Developer lists only databases premise can use as a base; the others are named in a note.
+
 ## [0.5.3] — 2026-12-17
 
 ### Fixed

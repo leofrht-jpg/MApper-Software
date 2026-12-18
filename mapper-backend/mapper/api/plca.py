@@ -197,6 +197,29 @@ async def get_base_version(name: str) -> BaseVersion:
     """
     if name not in bw2data.databases:
         raise HTTPException(status_code=404, detail=f"Database {name!r} not found in project")
+    return _base_version_of(name, premise_version())
+
+
+@router.get("/base-candidates", response_model=list[BaseVersion])
+async def get_base_candidates() -> list[BaseVersion]:
+    """Every non-prospective database of the active project, as ``/base-version``
+    reports it, supported ones first, then by name.
+
+    Feeds the Base database dropdown, so a database premise cannot transform
+    (biosphere3, an authored database) is left out instead of refused after it
+    is picked. Metadata only: no activity is read, nothing is written.
+    """
+    project = get_current_project()
+    prospective = {e.get("name") for e in plca_storage.load_registry(project)}
+    pv = premise_version()
+    entries = [
+        _base_version_of(name, pv) for name in bw2data.databases if name not in prospective
+    ]
+    return sorted(entries, key=lambda e: (not e.supported, e.base_db.lower(), e.base_db))
+
+
+def _base_version_of(name: str, pv: str) -> BaseVersion:
+    """The one verdict both ``/base-version`` and ``/base-candidates`` give."""
     version, source = detect_ecoinvent_version(name, bw2data.databases[name])
     try:
         check_ecoinvent_version(name, version)
@@ -205,7 +228,7 @@ async def get_base_version(name: str) -> BaseVersion:
         message = str(exc)
     return BaseVersion(
         base_db=name, version=version, source=source, supported=message is None,
-        premise_version=premise_version(), message=message,
+        premise_version=pv, message=message,
     )
 
 

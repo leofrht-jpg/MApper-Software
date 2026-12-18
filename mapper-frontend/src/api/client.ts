@@ -3436,6 +3436,14 @@ export async function getPLCABaseVersion(name: string): Promise<PLCABaseVersion>
   return res.json()
 }
 
+/** Every non-prospective database of the active project, with the verdict
+ *  getPLCABaseVersion gives for each; supported ones first. */
+export async function getPLCABaseCandidates(): Promise<PLCABaseVersion[]> {
+  const res = await fetch(`${API_BASE}/plca/base-candidates`, _withProjectHeader())
+  if (!res.ok) throw new Error(`GET /plca/base-candidates failed: ${res.status}`)
+  return res.json()
+}
+
 export async function startPLCAGeneration(body: PLCAGenerateRequest): Promise<PLCAGenerateResponse> {
   const res = await fetch(`${API_BASE}/plca/generate`, _withProjectHeader({
     method: 'POST',

@@ -19,6 +19,7 @@ at 0.3.1 and is kept from here on.
 
 ### Fixed
 
+- Single product > Projected no longer lets you tick a superstructure database in LCI scenarios. A run against one silently used base ecoinvent and showed "No data for the selected method". Superstructure databases are now listed greyed out with an explanation, a selection saved earlier drops them, and the calculation, contribution analysis and Monte Carlo routes refuse them with a message asking for Separate mode.
 - Exporting failed with a server error when an archetype, system or configuration name held a character such as an en dash, a curly quote or a letter like ł or č.
 - The subsystem initial-stock template is a CSV file and is now named `.csv` (it was named `.xlsx`, which Excel refused to open).
 - Saving the logs twice on the same day in the desktop app no longer replaces the first file.

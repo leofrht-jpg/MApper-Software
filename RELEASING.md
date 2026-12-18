@@ -25,6 +25,9 @@ A release has eight parts, in this order:
 
 ## 0. Merging into `main`
 
+Leo merges every PR (squash). Claude Code never merges, never publishes and
+never force-pushes.
+
 `main` is protected by the repository ruleset **main protection**:
 
 - Changes reach `main` only through a pull request. Deletion and force-push are

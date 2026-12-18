@@ -1,0 +1,102 @@
+# Release history, 0.4.0 to 0.5.3
+
+One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
+each release has the full record (steps, checks, the PRs it contains).
+Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
+"Not recorded" means the repository does not hold the value.
+
+## 0.5.3 (2026-12-18)
+
+- Tag `v0.5.3` on `b5630cd`, published 2026-12-18 07:51 UTC. Zenodo
+  10.5281/zenodo.25372556.
+- Fixes downloads from the Windows app: 0.5.2 for Windows had no TLS CA bundle
+  (conda-forge certifi 2026.11.20 stopped shipping `cacert.pem`), so premise
+  scenario downloads and the ecoinvent account import failed (#285). New
+  `--self-check-network` in both release builds. CI runs a suite only when a
+  change can affect it (#284); frontend dependency updates (#279, #280).
+- macOS dmg 350,691,754 bytes, SHA-256 `03e65672…d999e`; Windows installer
+  328,671,098 bytes, SHA-256 `c7156304…13137` (run 50172097067).
+- No test on a real Windows machine before publishing.
+- Log: `build-logs/2026-12-18_0.5.3_b5630cd.md`.
+
+## 0.5.2 (2026-12-16)
+
+- Tag `v0.5.2` on `e47136e`, published 2026-12-16 14:00 UTC. Zenodo
+  10.5281/zenodo.25294812.
+- premise 2.5.2 (ecoinvent 3.11 and 3.12; version detected and refused when
+  unsupported); REMIND Base and PkBudg500/1150 scenarios gone (NPi is the
+  nearest baseline); scenario files downloaded on first use; pLCA on Windows
+  fixed (wurst pinned to 0.4, pyarrow to 22.0.0), with a premise self-check of
+  the frozen Windows build (#281).
+- macOS dmg 357,159,883 bytes, SHA-256 `90eb3a5b…146b9`; Windows installer
+  328,490,771 bytes, SHA-256 `cb9ea25d…3abd` (run 49807479021).
+- No Windows laptop test before publishing. Its Windows downloads were broken
+  (fixed in 0.5.3).
+- Log: `build-logs/2026-12-16_0.5.2_e47136e.md`.
+
+## 0.5.1 (2026-12-08)
+
+- Tag `v0.5.1` on `fa2ba05`, published 2026-12-08 14:50 UTC. Zenodo
+  10.5281/zenodo.24978306.
+- Delete database in the Database Explorer; an ecoinvent import never
+  overwrites an existing database silently (delete first, with an optional
+  backup); renamed biosphere flows linked by UUID; uninstall works in a copied
+  project (#274, #202, #266).
+- macOS dmg 441,003,440 bytes, SHA-256 `ca0d7b71…84ebe` (a rebuild: the first
+  dmg was lost when the scratchpad was wiped); Windows installer 417,392,199
+  bytes, SHA-256 `977fc967…97027` (run 48078506961).
+- pLCA on Windows failed in this release ("'NoneType' object is not callable",
+  fixed in 0.5.2). Windows laptop test: not recorded.
+- Log: `build-logs/2026-12-08_0.5.1_fa2ba05.md`.
+
+## 0.5.0 (2026-12-03)
+
+- Tag `v0.5.0` on `1762443`, published 2026-12-03 14:00 UTC. Zenodo: not
+  recorded.
+- Fleet runs resolve end-of-life rows at the build year (vintage time basis,
+  #267); every result workbook names its impact assessment method (#265);
+  install methods from ecoinvent's own LCIA implementation file (#266, #271);
+  the Windows release workflow survives two transient failures (#259).
+- macOS dmg 440,999,241 bytes, SHA-256 `a85bd7f8…0ad27`; Windows installer
+  417,270,931 bytes, SHA-256 `7fc2db32…b688f3` (run 47116979143).
+- Log: `build-logs/2026-12-03_0.5.0_1762443.md`.
+
+## 0.4.3 (2026-11-11)
+
+- Tag `v0.4.3` on `373b69b`, published 2026-11-11 21:25 UTC. Zenodo: not
+  recorded.
+- External links open in the system browser or mail client; dependency updates.
+- macOS dmg 440,905,622 bytes, SHA-256 `7cf6a6ef…b18e8`; Windows installer
+  416,085,865 bytes, SHA-256 `b3b8b2e4…d7c09` (run 43093385152).
+- Log: `build-logs/2026-11-11_0.4.3_373b69b.md`.
+
+## 0.4.2 (2026-11-10)
+
+- Tag `v0.4.2` on `a825c1a`, published 2026-11-11 06:03 UTC. Zenodo: not
+  recorded.
+- Archetype includes (an archetype as a BOM input) with an Includes editor; the
+  Windows build retries the installer bundling step.
+- macOS dmg 440,896,792 bytes, SHA-256 `5dac00a8…4e4761`; Windows installer
+  416,098,645 bytes, SHA-256 `fb9fc088…8e45af7` (run 42954455370).
+- Log: `build-logs/2026-11-10_0.4.2_a825c1a.md`.
+
+## 0.4.1 (2026-11-08)
+
+- Tag `v0.4.1` on `798f65c`, published 2026-11-09 17:05 UTC. Zenodo: not
+  recorded.
+- The Windows installer gets the fast UMFPACK solver; "Stop waiting" on the
+  Calculating LCA cards; dependency and CI updates.
+- macOS dmg 440,899,469 bytes, SHA-256 `7ae8f588…37cf81`; Windows installer
+  416,018,415 bytes, SHA-256 `7e13a34a…8e330` (run 42577702731).
+- Windows laptop test: PASS (`UMFPACK solver: OK`).
+- Log: `build-logs/2026-11-08_0.4.1_798f65c.md`.
+
+## 0.4.0 (2026-11-07)
+
+- Tag `v0.4.0` on `4562f6f`, published 2026-11-07. Zenodo: not recorded.
+- One-line warnings and errors with Help; authored databases through Excel;
+  one-click EF v3.1, ReCiPe 2016 and CML v4.8 in the LCIA Method Library; supply
+  chain tree in Impact Assessment.
+- macOS dmg 440,888,827 bytes, SHA-256 `816a7ac7…7a40f`; Windows installer
+  414,952,905 bytes, SHA-256 `7cba0cc2…0ff8f9` (run 42409352510).
+- Log: `build-logs/2026-11-07_0.4.0_4562f6f.md`.

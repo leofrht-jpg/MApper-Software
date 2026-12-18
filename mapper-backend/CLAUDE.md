@@ -1688,6 +1688,20 @@ keeps that as a measurement.
   UUID is the identity; 398 flows of a 3.9-era biosphere3 carry 3.10's UUIDs under
   older names, and the old rule refused every such project.
 
+## DSM exports always carry a Scenario column
+
+Every DSM Excel export sheet (Stock, Inflows, Outflows, Cohort Detail, Age
+Distribution, Mass Balance, Summary totals) starts with a `Scenario` column,
+also for a single Base run (the value is then `Base`); a `Case` column follows
+only when sensitivity cases vary across the export (`_prefix_headers` in
+`api/dsm.py`). Leo asked for one shape so the workbook round-trips and readers
+never branch on single vs multi.
+
+- Don't drop the column when `len(multi.scenarios) == 1` or on the
+  single-result path.
+- Import parsers (`_parse_sheet_rows`, `_parse_age_sheet`) find the Year column
+  by header search, never by assuming column A.
+
 ## LCIA Method Library
 
 Users can extend the built-in LCIA methods (EF, ReCiPe, CML, TRACI, IPCC, …) with additional characterisation factor sets via **Impact Assessment → Method Library**:

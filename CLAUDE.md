@@ -6,18 +6,22 @@
 
 - `mapper-frontend/CLAUDE.md`: UI conventions, charts, frontend testing (loads under that directory).
 - `mapper-backend/CLAUDE.md`: LCA/DSM backend, authored databases, uncertainty, registries (loads under that directory).
-- Skills in `.claude/skills/`: `mapper-impact-assessment`, `mapper-single-product`, `mapper-monte-carlo`, `mapper-multi-product`, `mapper-archetypes` (invoke when working on those features).
+- Skills in `.claude/skills/` (invoke when working on those features): `mapper-impact-assessment`, `mapper-single-product`, `mapper-monte-carlo`, `mapper-multi-product`, `mapper-archetypes`, `mapper-authored-databases`, `mapper-prospective-lca`, `mapper-chart-export`, `mapper-ui-conventions`.
+- `docs/claude/`: handover for a new Claude account (`handover.md`: how work is done, release routine), `lessons.md`, `open-items.md`, `release-history.md`.
 - New UI: buttons, help text and warnings follow the templates in the "UI templates" section of `mapper-frontend/CLAUDE.md` (Export secondary + download icon; Discard/Delete/Remove `danger`; Cancel `ghost`; long help behind `InfoButton`; warnings one line + `DetailsToggle`). `tests/uiButtonConformance.test.ts` fails on a new off-template button.
-- Stack, directory layout and route list: read `package.json`, `pyproject.toml`, `ls`, and `mapper-backend/mapper/routers/`.
+- Stack, directory layout and route list: read `package.json`, `pyproject.toml`, `ls`, and `mapper-backend/mapper/api/`.
 
 ## Hard rules
 
 - Never create a tag unless Leo says so. Never publish a release; Leo publishes. Create the draft release right after the tag push.
 - Never force-push. Never delete branches.
-- Squash-merge only, and only with Leo's conditional authorisation: all three CI jobs green on the exact head sha, only the expected files changed, main has not moved. Merge main into a branch with `git merge origin/main`, never rebase. Check CI once, no polling.
+- Never merge a PR: Leo merges (squash) and publishes. Merge main into a branch with `git merge origin/main`, never rebase. Check CI once, no polling.
 - Never touch `~/Library/WebKit/com.leonardoferhati.mapper` (the app's localStorage). Clear only `~/Library/Caches/com.leonardoferhati.mapper`. No `pkill -f`; stop processes by PID. Port 8000 belongs to NOUS: never use or kill it.
 - Move old apps to the Trash, never delete. Only the `mapper-tauri` entry may change in `Cargo.lock`.
-- Tests must never write into real user data or real projects; use temp copies and delete what you create.
+- Tests must never write into real user data or real projects; use temp copies and delete what you create. Tests run on synthetic data.
+- Real Brightway projects and MApper data are read-only unless Leo explicitly allows a write. Never call `bw2data.projects.set_current` (or anything else that can create a project) on a name not confirmed by an exact, case-sensitive match: `set_current` CREATES a project on a mismatch, even with `writable=False` (2026-11-25, an empty "Battery size & Charging speed" next to the real one). `assert name in bw2data.projects` first; for pure reads prefer `databases.json`, `methods.json` and sqlite `?mode=ro`. Importing bw2data makes `default` current.
+- Release dmgs and their build logs go in `/Users/leo_frht/PhD/MApper-releases/<version>/`, never only in the scratchpad (it was wiped between sessions on 2026-12-08 and lost the first 0.5.1 dmg) and never in an iCloud-synced folder. Restore points (copies taken before a risky change) go in `~/MApper-restore-points/<project>_<what>_<why>_<YYYYMMDD-HHMMSS>`, never on the Desktop; always print the full path.
+- User-facing text (UI, help, changelog entries, release notes, PR descriptions) has no em dashes and no double hyphens. The changelog's version headings keep the Keep a Changelog style `## [x.y.z] — date`.
 - Before any irreversible or externally visible action, stop and ask.
 - Build traps: use `npm run build:desktop`, not `npm run build`; run the Finder test before `tauri build`; grep for port 8765 at four stages (frontend `dist/`, frozen `dist/mapper-backend`, staged resource, bundled `MApper.app`). The exact steps and order are in [RELEASING.md](RELEASING.md) (macOS build, steps 1-8) and [DESKTOP.md](DESKTOP.md) (Build).
 

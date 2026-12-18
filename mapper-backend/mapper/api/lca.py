@@ -649,7 +649,6 @@ def refuse_superstructure_database(name: str | None) -> None:
 
 @router.post("/lca/calculate-archetype", response_model=ArchetypeLCACalculateResult)
 async def calculate_archetype_lca(body: ArchetypeLCACalculateRequest) -> ArchetypeLCACalculateResult:
-    refuse_superstructure_database(body.compute_database)
     return await run_heavy(_calculate_archetype_lca_sync, body=body)
 
 
@@ -658,6 +657,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     from mapper.core.bom_engine import material_key
 
     validate_parameter_scenarios(body.parameter_scenario)
+    refuse_superstructure_database(body.compute_database)
 
     t0 = time.perf_counter()
 
@@ -1594,7 +1594,6 @@ def _compute_contribution_analysis(
 async def calculate_contribution_analysis(
     body: ContributionAnalysisRequest,
 ) -> ContributionAnalysisResult:
-    refuse_superstructure_database(body.compute_database)
     return await run_heavy(_calculate_contribution_analysis_sync, body=body)
 
 
@@ -1608,6 +1607,7 @@ def _calculate_contribution_analysis_sync(
     from mapper.api.parameters import validate_parameter_scenarios
 
     validate_parameter_scenarios(body.parameter_scenario)
+    refuse_superstructure_database(body.compute_database)
     return _compute_contribution_analysis(body)
 
 

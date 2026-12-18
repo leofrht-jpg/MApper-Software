@@ -9,10 +9,6 @@ deleting it in the PR that resolves it.
 
 ### Backlog
 
-- [ ] **pLCA Developer: offer only databases premise can transform.** biosphere3
-  (or any database premise cannot use as a base) is listed in the Base database
-  dropdown today and only refused afterwards with "Cannot tell which ecoinvent
-  version 'biosphere3' is".
 - [ ] **One readable pattern for export file names**: type, key settings, item
   name. A Monte Carlo export came out as
   `V2_FH_-_77_kWh_-_1_vkm+3_subsystems_MC`; wanted something like

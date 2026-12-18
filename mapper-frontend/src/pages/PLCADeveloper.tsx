@@ -16,8 +16,9 @@ import { formatElapsed } from '../components/ui/ElapsedCounter'
 import { ComputeProgress } from '../components/ui/ComputeProgress'
 import { StopButton } from '../components/ui/StopButton'
 import { confirmDialog, notify } from '../components/ui/dialogs'
+import { DetailsToggle } from '../components/ui/DetailsToggle'
 import { PremiseKeyManager } from '../components/PremiseKeyManager'
-import { getPLCABaseVersion } from '../api/client'
+import { getPLCABaseCandidates, getPLCABaseVersion } from '../api/client'
 import type { PLCABaseVersion, PLCAMode, ProspectiveDB } from '../api/client'
 import { usePLCAStore } from '../stores/plcaStore'
 import { useProjectStore } from '../stores/projectStore'
@@ -49,11 +50,30 @@ export function PLCADeveloper() {
   const [baseVersion, setBaseVersion] = useState<PLCABaseVersion | null>(null)
   const [dbListExpanded, setDbListExpanded] = useState(false)
 
-  // Candidate base databases = non-prospective ecoinvent-like dbs.
+  // Every non-prospective database with the backend's verdict on it; only the
+  // supported ones are offered. Refetched when the project's database list
+  // changes, so a freshly imported ecoinvent shows up. null until it answers;
+  // if it fails, every non-prospective database is offered and the
+  // per-selection check below still refuses an unusable one.
+  const [candidates, setCandidates] = useState<PLCABaseVersion[] | null>(null)
+  useEffect(() => {
+    let stale = false
+    getPLCABaseCandidates()
+      .then((c) => { if (!stale) setCandidates(c) })
+      .catch(() => { if (!stale) setCandidates(null) })
+    return () => { stale = true }
+  }, [projectDbs])
   const baseDbCandidates = useMemo(
-    () => projectDbs.filter((d) => !d.is_prospective).map((d) => d.name),
-    [projectDbs],
+    () => candidates
+      ? candidates.filter((c) => c.supported).map((c) => c.base_db)
+      : projectDbs.filter((d) => !d.is_prospective).map((d) => d.name),
+    [candidates, projectDbs],
   )
+  const hiddenCandidates = useMemo(
+    () => (candidates ?? []).filter((c) => !c.supported),
+    [candidates],
+  )
+  const noneSupported = candidates !== null && baseDbCandidates.length === 0
 
   useEffect(() => { fetchScenarios().catch(() => undefined) }, [fetchScenarios])
   useEffect(() => {
@@ -102,8 +122,11 @@ export function PLCADeveloper() {
 
   // Sensible defaults once options arrive.
   useEffect(() => {
-    if (!baseDb && baseDbCandidates.length > 0) setBaseDb(baseDbCandidates[0])
-  }, [baseDb, baseDbCandidates])
+    // Pick the first supported base, and move off a selection that is no
+    // longer offered (deleted, or found unusable after a refresh).
+    if (candidates === null && baseDb) return
+    if (!baseDbCandidates.includes(baseDb)) setBaseDb(baseDbCandidates[0] ?? '')
+  }, [baseDb, baseDbCandidates, candidates])
   useEffect(() => {
     if (scenarios && !iam) setIam(scenarios.iams[0] ?? '')
   }, [scenarios, iam])
@@ -212,7 +235,9 @@ export function PLCADeveloper() {
               disabled={isGenerating || baseDbCandidates.length === 0}
               style={selectStyle}
             >
-              {baseDbCandidates.length === 0 && <option value="">(no databases)</option>}
+              {baseDbCandidates.length === 0 && (
+                <option value="">{noneSupported && hiddenCandidates.length > 0 ? '(no database premise can use)' : '(no databases)'}</option>
+              )}
               {baseDbCandidates.map((n) => (
                 <option key={n} value={n}>{n}</option>
               ))}
@@ -233,6 +258,30 @@ export function PLCADeveloper() {
             </select>
           </LabeledField>
         </div>
+
+        {hiddenCandidates.length > 0 && (
+          <div data-testid="plca-hidden-bases" style={{ marginTop: 'calc(-1 * var(--space-2))' }}>
+            {noneSupported ? (
+              <div role="status" data-testid="plca-no-base" style={{ fontSize: 'var(--text-xs)', color: 'var(--warning)' }}>
+                No database in this project can be a premise base: premise {hiddenCandidates[0].premise_version} supports
+                {' '}{ecoinventRange(scenarios?.ecoinvent_versions)}.
+              </div>
+            ) : (
+              <div data-testid="plca-hidden-count" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
+                {hiddenCandidates.length} {hiddenCandidates.length === 1 ? 'database' : 'databases'} not listed: premise cannot use {hiddenCandidates.length === 1 ? 'it' : 'them'} as a base.
+              </div>
+            )}
+            <DetailsToggle data-testid="plca-hidden-details">
+              <ul style={{ margin: 0, paddingLeft: 16, fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {hiddenCandidates.map((c) => (
+                  <li key={c.base_db}>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{c.base_db}</span>: {c.message}
+                  </li>
+                ))}
+              </ul>
+            </DetailsToggle>
+          </div>
+        )}
 
         <div data-testid="plca-download-note" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 'calc(-1 * var(--space-2))' }}>
           Scenario files are downloaded on first use: this needs internet and the premise key.
@@ -533,4 +582,12 @@ const thStyle: React.CSSProperties = {
 
 const tdStyle: React.CSSProperties = {
   padding: '10px 12px',
+}
+
+/** "ecoinvent 3.5 to 3.12", from the versions the installed premise accepts. */
+function ecoinventRange(versions: string[] | undefined): string {
+  if (!versions || versions.length === 0) return 'no ecoinvent version (is premise installed?)'
+  return versions.length === 1
+    ? `ecoinvent ${versions[0]} only`
+    : `ecoinvent ${versions[0]} to ${versions[versions.length - 1]}`
 }

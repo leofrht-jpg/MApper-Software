@@ -268,6 +268,57 @@ def test_base_version_reports_before_starting(plca_client):
     assert client.get("/api/plca/base-version", params={"name": "nope"}).status_code == 404
 
 
+def test_base_candidates_give_the_base_version_verdict_for_every_database(plca_client, monkeypatch):
+    """The dropdown's list: every non-prospective database, with the same
+    verdict /base-version gives, supported ones first. biosphere3 and a
+    database with no version in its name are listed as unsupported."""
+    import bw2data
+
+    from mapper.core import plca_storage
+
+    client, plca = plca_client
+    prospective = "ecoinvent-3.12-cutoff_premise_remind_ssp1-npi_2030"
+    monkeypatch.setattr(bw2data, "databases", {
+        "biosphere3": {},
+        "ecoinvent-3.13-cutoff": {},
+        "background": {},
+        "ecoinvent-3.12-cutoff": {},
+        "ecoinvent-3.10-cutoff": {},
+        prospective: {},
+    })
+    monkeypatch.setattr(plca_storage, "load_registry",
+                        lambda project: [{"name": prospective}] if project == "synthetic" else [])
+
+    listed = client.get("/api/plca/base-candidates").json()
+    names = [e["base_db"] for e in listed]
+    assert names == [
+        "ecoinvent-3.10-cutoff", "ecoinvent-3.12-cutoff",
+        "background", "biosphere3", "ecoinvent-3.13-cutoff",
+    ]
+    assert prospective not in names
+    assert [e["supported"] for e in listed] == [True, True, False, False, False]
+    for entry in listed:
+        single = client.get("/api/plca/base-version", params={"name": entry["base_db"]}).json()
+        assert entry == single
+    by_name = {e["base_db"]: e for e in listed}
+    assert "Cannot tell which ecoinvent version 'biosphere3' is" in by_name["biosphere3"]["message"]
+    assert by_name["background"]["version"] is None
+
+
+def test_base_candidates_are_all_unsupported_without_premise(plca_client, monkeypatch):
+    client, plca = plca_client
+
+    def _missing(*_a, **_k):
+        raise pe.PremiseUnavailableError("premise is not installed")
+
+    monkeypatch.setattr(plca, "check_ecoinvent_version", _missing)
+    listed = client.get("/api/plca/base-candidates").json()
+    assert listed and all(e["supported"] is False for e in listed)
+    assert {e["message"] for e in listed} == {"premise is not installed"}
+    single = client.get("/api/plca/base-version", params={"name": "ecoinvent-3.12-cutoff"}).json()
+    assert single["message"] == "premise is not installed"
+
+
 def test_scenarios_report_premise_and_the_supported_range(plca_client):
     client, _ = plca_client
     body = client.get("/api/plca/scenarios").json()

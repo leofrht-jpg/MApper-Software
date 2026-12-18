@@ -28,6 +28,7 @@ import { useNumberFormatter } from '../charts/numberFormat'
 import { NumberFormatControl } from '../charts/NumberFormatControl'
 import { ProjectedTimeSeriesChart } from '../charts/ProjectedTimeSeriesChart'
 import { ScenarioYearPicker } from './ScenarioYearPicker'
+import { SUPERSTRUCTURE_DISABLED_TITLE, isYearResolvable } from '../../utils/prospectiveDbs'
 import { Button } from '../ui/Button'
 import { CollapsibleCard } from '../ui/CollapsibleCard'
 import { ComputeOverlay } from '../ui/ComputeOverlay'
@@ -66,7 +67,22 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
   const [selectedMethods, setSelectedMethods] = useState<string[][]>([])
 
   const databases = usePLCAStore((s) => s.databases)
-  const [selectedDbs, setSelectedDbs] = useState<string[]>([])
+  // Superstructure / year-less databases are listed but cannot be selected:
+  // premise reassigns every activity code in a superstructure export, so the
+  // run would fall back to base ecoinvent and draw nothing.
+  const unselectableDbs = useMemo(
+    () => new Set(databases.filter((d) => !isYearResolvable(d)).map((d) => d.name)),
+    [databases],
+  )
+  const selectableDbCount = databases.length - unselectableDbs.size
+  const [rawSelectedDbs, setSelectedDbs] = useState<string[]>([])
+  // What every reader sees: the raw selection minus unselectable databases,
+  // so a superstructure restored before the registry loaded never reaches a
+  // run, the counter or the saved config.
+  const selectedDbs = useMemo(
+    () => rawSelectedDbs.filter((n) => !unselectableDbs.has(n)),
+    [rawSelectedDbs, unselectableDbs],
+  )
 
   // Patch 4D — picker seed for re-mounting MethodPicker on archetype change
   // (and on first-visit inheritance from Static). The skip ref suppresses
@@ -244,6 +260,9 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
     skipNextMethodsChangeRef.current = true
     setScope(target.scope)
     setSelectedMethods(target.selectedMethods)
+    // A saved or inherited selection may name a database that is now
+    // unselectable (a superstructure ticked before this guard existed);
+    // `selectedDbs` drops it, also when the registry arrives after this runs.
     setSelectedDbs(target.selectedDbs)
     setPickerSeed((s) => s + 1)
 
@@ -326,14 +345,16 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
   }, [archetypeId, scope, selectedDbs, setProjectedConfigForArc, setProjectedCustomized])
 
   const toggleDb = useCallback((name: string, on: boolean) => {
+    if (on && unselectableDbs.has(name)) return
     setSelectedDbs((prev) => {
-      const next = on ? [...prev, name] : prev.filter((n) => n !== name)
+      const next = (on ? [...prev, name] : prev.filter((n) => n !== name))
+        .filter((n) => !unselectableDbs.has(n))
       if (archetypeId) {
         setProjectedConfigForArc(archetypeId, { scope, selectedMethods, selectedDbs: next })
       }
       return next
     })
-  }, [archetypeId, scope, selectedMethods, setProjectedConfigForArc])
+  }, [archetypeId, scope, selectedMethods, setProjectedConfigForArc, unselectableDbs])
 
   // Patch 4E — per-trajectory batch toggles. Selecting all years for a
   // single (iam, ssp) trajectory is the canonical multi-year sweep — the
@@ -343,15 +364,15 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
   const setTrajectoryDbs = useCallback((dbNames: string[], on: boolean) => {
     setSelectedDbs((prev) => {
       const set = new Set(prev)
-      if (on) for (const n of dbNames) set.add(n)
+      if (on) for (const n of dbNames) { if (!unselectableDbs.has(n)) set.add(n) }
       else for (const n of dbNames) set.delete(n)
-      const next = Array.from(set)
+      const next = Array.from(set).filter((n) => !unselectableDbs.has(n))
       if (archetypeId) {
         setProjectedConfigForArc(archetypeId, { scope, selectedMethods, selectedDbs: next })
       }
       return next
     })
-  }, [archetypeId, scope, selectedMethods, setProjectedConfigForArc])
+  }, [archetypeId, scope, selectedMethods, setProjectedConfigForArc, unselectableDbs])
 
   // Selected DB names as a Set for the shared ScenarioYearPicker.
   const selectedDbsSet = useMemo(() => new Set(selectedDbs), [selectedDbs])
@@ -607,7 +628,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
             }}>
               <Layers size={11} /> LCI scenarios
               <span style={{ fontWeight: 400, color: 'var(--text-tertiary)', marginLeft: 2 }}>
-                · {selectedDbs.length}/{databases.length}
+                · {selectedDbs.length}/{selectableDbCount}
               </span>
             </span>
             <div
@@ -628,7 +649,9 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
                 groups={groupedDbs.map(([key, items]) => ({
                   key,
                   label: `${items[0].iam} · ${items[0].ssp}`,
-                  years: items.map((d) => ({ id: d.name, year: d.year })),
+                  years: items.map((d) => (unselectableDbs.has(d.name)
+                    ? { id: d.name, year: d.year, disabled: true, title: SUPERSTRUCTURE_DISABLED_TITLE }
+                    : { id: d.name, year: d.year })),
                 }))}
                 selected={selectedDbsSet}
                 onToggleYear={(id, on) => toggleDb(id, on)}

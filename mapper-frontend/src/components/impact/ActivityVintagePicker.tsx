@@ -32,6 +32,7 @@ import type { ProspectiveDB } from '../../api/client'
 import type { ActivityProductItem } from '../shared/productItem'
 import { Button } from '../ui/Button'
 import { ScenarioYearPicker, type ScenarioGroup } from './ScenarioYearPicker'
+import { SUPERSTRUCTURE_DISABLED_TITLE, isYearResolvable } from '../../utils/prospectiveDbs'
 
 interface ActivityVintagePickerProps {
   /** The base activity the user picked (carries database/code + 5M fields). */
@@ -62,7 +63,7 @@ export function ActivityVintagePicker({
     const sup: ProspectiveDB[] = []
     for (const db of databases) {
       if (db.base_db !== baseDb) continue
-      if (db.mode === 'separate' && typeof db.year === 'number') sep.push(db)
+      if (isYearResolvable(db)) sep.push(db)
       else sup.push(db)  // superstructure (or any non-per-year entry)
     }
     sep.sort((a, b) => (a.ssp || '').localeCompare(b.ssp || '') || (a.year ?? 0) - (b.year ?? 0))
@@ -104,13 +105,12 @@ export function ActivityVintagePicker({
   // the single-item LCI scenarios picker. Never group by SSP alone. Superstructure
   // DBs join their scenario group as DISABLED entries (per-year compute
   // unavailable). Grouping is display-only; `buildItems` still iterates `separate`.
-  const SUPER_TITLE = 'Superstructure databases are not year-resolvable for compute yet. Generate separate-mode databases for per-year comparison.'
   const groups: ScenarioGroup[] = useMemo(() => {
     const map = new Map<string, { iam: string; ssp: string; years: ScenarioGroup['years'] }>()
     const add = (db: ProspectiveDB, disabled: boolean) => {
       const k = `${db.base_db}|${db.iam}|${db.ssp}`
       if (!map.has(k)) map.set(k, { iam: db.iam, ssp: db.ssp, years: [] })
-      map.get(k)!.years.push({ id: db.name, year: db.year, disabled, title: disabled ? SUPER_TITLE : db.name })
+      map.get(k)!.years.push({ id: db.name, year: db.year, disabled, title: disabled ? SUPERSTRUCTURE_DISABLED_TITLE : db.name })
     }
     for (const db of separate) add(db, false)
     for (const db of superstructure) add(db, true)

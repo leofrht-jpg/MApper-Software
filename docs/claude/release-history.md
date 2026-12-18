@@ -3,7 +3,6 @@
 One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
 each release has the full record (steps, checks, the PRs it contains).
 Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
-"Not recorded" means the repository does not hold the value.
 
 ## 0.5.3 (2026-12-18)
 
@@ -51,8 +50,8 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 
 ## 0.5.0 (2026-12-03)
 
-- Tag `v0.5.0` on `1762443`, published 2026-12-03 14:00 UTC. Zenodo: not
-  recorded.
+- Tag `v0.5.0` on `1762443`, published 2026-12-03 14:00 UTC. Zenodo
+  10.5281/zenodo.24785546.
 - Fleet runs resolve end-of-life rows at the build year (vintage time basis,
   #267); every result workbook names its impact assessment method (#265);
   install methods from ecoinvent's own LCIA implementation file (#266, #271);
@@ -63,8 +62,8 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 
 ## 0.4.3 (2026-11-11)
 
-- Tag `v0.4.3` on `373b69b`, published 2026-11-11 21:25 UTC. Zenodo: not
-  recorded.
+- Tag `v0.4.3` on `373b69b`, published 2026-11-11 21:25 UTC. Zenodo
+  10.5281/zenodo.24146514.
 - External links open in the system browser or mail client; dependency updates.
 - macOS dmg 440,905,622 bytes, SHA-256 `7cf6a6ef…b18e8`; Windows installer
   416,085,865 bytes, SHA-256 `b3b8b2e4…d7c09` (run 43093385152).
@@ -72,8 +71,8 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 
 ## 0.4.2 (2026-11-10)
 
-- Tag `v0.4.2` on `a825c1a`, published 2026-11-11 06:03 UTC. Zenodo: not
-  recorded.
+- Tag `v0.4.2` on `a825c1a`, published 2026-11-11 06:03 UTC. Zenodo
+  10.5281/zenodo.24126757.
 - Archetype includes (an archetype as a BOM input) with an Includes editor; the
   Windows build retries the installer bundling step.
 - macOS dmg 440,896,792 bytes, SHA-256 `5dac00a8…4e4761`; Windows installer
@@ -82,8 +81,8 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 
 ## 0.4.1 (2026-11-08)
 
-- Tag `v0.4.1` on `798f65c`, published 2026-11-09 17:05 UTC. Zenodo: not
-  recorded.
+- Tag `v0.4.1` on `798f65c`, published 2026-11-09 17:05 UTC. Zenodo
+  10.5281/zenodo.24089543.
 - The Windows installer gets the fast UMFPACK solver; "Stop waiting" on the
   Calculating LCA cards; dependency and CI updates.
 - macOS dmg 440,899,469 bytes, SHA-256 `7ae8f588…37cf81`; Windows installer
@@ -93,7 +92,8 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 
 ## 0.4.0 (2026-11-07)
 
-- Tag `v0.4.0` on `4562f6f`, published 2026-11-07. Zenodo: not recorded.
+- Tag `v0.4.0` on `4562f6f`, published 2026-11-07. Zenodo
+  10.5281/zenodo.24044156.
 - One-line warnings and errors with Help; authored databases through Excel;
   one-click EF v3.1, ReCiPe 2016 and CML v4.8 in the LCIA Method Library; supply
   chain tree in Impact Assessment.

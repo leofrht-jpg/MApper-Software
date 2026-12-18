@@ -1,43 +1,45 @@
 # Open items
 
 What is open for MApper at the handover (2026-12-18). Code-level items found
-while working in the repo are in `ToDo.md`; this file holds the rest. Close an
-item by deleting it in the PR that resolves it.
+while working in the repo are in `ToDo.md`; publication tasks and older items
+are in `project-export-2026-12-18.md` (sections 2 and 5). Close an item by
+deleting it in the PR that resolves it.
 
 ## From Leo
 
-<!-- Leo's list goes here. -->
+### Backlog
 
-## Carried over from the previous account's running list
+- [ ] **pLCA Developer: offer only databases premise can transform.** biosphere3
+  (or any database premise cannot use as a base) is listed in the Base database
+  dropdown today and only refused afterwards with "Cannot tell which ecoinvent
+  version 'biosphere3' is".
+- [ ] **One readable pattern for export file names**: type, key settings, item
+  name. A Monte Carlo export came out as
+  `V2_FH_-_77_kWh_-_1_vkm+3_subsystems_MC`; wanted something like
+  `MC-<n_iterations>-<archetype_name>`. Review every export name.
 
-### After 0.5.3
+### Waiting
 
-- [ ] Deploy the website if not done yet (MApper-Website #20, the download
-  page for v0.5.3, was merged 2026-12-18).
-- [ ] Tell the Windows student to update to 0.5.3 (0.5.2 could not download
-  premise scenario files or import from an ecoinvent account) and to use
-  REMIND SSP1-NPi: premise 2.5.2 has no SSP1-Base.
-- [ ] Test 0.5.3 on the Windows laptop in Denmark: a prospective database from
-  ecoinvent 3.11 or 3.12 (downloads a scenario file) and an ecoinvent account
-  import. 0.5.2 and 0.5.3 were checked on Windows by CI only.
-- [ ] CI path filter (#284): on the first PR that cannot affect the backend,
-  check that `backend (macos-latest)` goes green from a Linux runner and still
-  satisfies the required check.
+- [ ] The Windows student (project "Master Thesis") retries REMIND SSP1-NPi from
+  ecoinvent-3.12-cutoff on 0.5.3 (0.5.2 could not download scenario files;
+  premise 2.5.2 has no SSP1-Base). No test on a real Windows machine since
+  0.5.0; when possible, test 0.5.3 on the Windows laptop in Denmark (a
+  prospective database and an ecoinvent account import).
+- [ ] First frontend-only PR after #284: check that the required backend checks
+  pass on Ubuntu and branch protection accepts them.
+- [ ] Deploy the website if not done yet (MApper-Website #20, merged 2026-12-18).
 
-### Data repair and cleanup in real projects (each needs Leo's explicit go-ahead)
+### Optional
 
-- [ ] Repair `ecoinvent-3.10-cutoff` in "Battery Size & Charging Speed" (and
-  MAp-test, EVS40, Battery Circularity, default: same database, same 4,034
-  dropped exchanges) through the app's Replace existing database, with a
-  backup. Rehearsed on a copy; the safe import shipped in 0.5.1.
-- [ ] Delete database should also remove the database's processed arrays
-  (`processed/<db>.<hash>*.npy`); EVS40 still holds `guard-db` processed files
-  from an old test database.
-- [ ] After installing ReCiPe midpoint (H) `[ecoinvent 3.10 LCIA]` in
-  "Battery Size & Charging Speed", re-run the comparison with Activity Browser
-  (the climate gap is expected to close: it was non-fossil CO2).
-
-### Releases not fully recorded
-
-- [ ] Zenodo DOIs for 0.4.0 to 0.5.0 are not in the repo
-  (`release-history.md` says "not recorded"); add them if wanted.
+- [ ] Python 3.12, to follow newer premise (2.5.3 and later, ecoinvent 3.13).
+- [ ] Install EF v3.1 from the ecoinvent LCIA file under its original names
+  (AESA toxicity on newer ecoinvent; the tagged installer adds
+  "[ecoinvent <version> LCIA]").
+- [ ] Delete database should also remove `processed/<db>.<hash>*.npy` (about
+  40 MB per premise database); EVS40 still holds old `guard-db` files.
+- [ ] `mapper-frontend/src/utils/methodLabels.ts` contains a raw NUL character
+  (GitHub shows the file as binary).
+- [ ] Archetype includes in Excel export and import.
+- [ ] Known limits: Material Flows ignores time-varying parameters and global
+  levers (also in `ToDo.md`); the static fleet calculation ignores learning
+  rates and milestones unless a global lever is set.

@@ -36,7 +36,7 @@ port 8765 and the webview loads `http://localhost:8765/index.html` (see the root
 | `scripts/` | pin and UMFPACK verification scripts used by CI and the release builds |
 | `.github/workflows/` | `ci.yml` (three required checks), `release-windows.yml` (Windows installer from a tag) |
 | `build-logs/` | one log per release build, the record of what was shipped |
-| `docs/claude/` | this handover, `lessons.md`, `open-items.md`, `release-history.md` |
+| `docs/claude/` | this handover, `lessons.md`, `open-items.md`, `release-history.md`, and `project-export-2026-12-18.md` (the export of the previous Claude Project: working rules, state, release record, database repair) |
 | `environment.yml` | the `map` conda env; every pin there has a reason in its comment |
 | `CHANGELOG.md`, `RELEASING.md`, `DESKTOP.md`, `INSTALL.md`, `CONTRIBUTING.md` | changelog, release procedure, desktop architecture, install, contributor guide |
 
@@ -51,6 +51,9 @@ port 8765 and the webview loads `http://localhost:8765/index.html` (see the root
 | `AGENTS.md` | an older single-file AI context (about 7,800 lines) for agents that read `AGENTS.md`; last updated in #230 (November 2026), so it can lag the `CLAUDE.md` files and skills, which win on any conflict |
 | `ToDo.md` | open items recorded from work in the repo |
 | `RELEASING.md` | the release procedure, step by step |
+| `docs/brand/` | the brand guide and the nomenclature document (April 2026; the nomenclature predates later renames such as MFA to DSM) |
+
+AGENTS.md is older and may lag the CLAUDE.md files; the CLAUDE.md files win.
 
 ## How work is done
 

@@ -30,8 +30,8 @@ SUP = "ecoinvent-3.12-cutoff_premise_remind_ssp1-npi_superstructure_2030-2050"
 YEARLESS = "ecoinvent-3.12-cutoff_premise_remind_ssp2-npi_odd"
 SEP = "ecoinvent-3.12-cutoff_premise_remind_ssp1-npi_2030"
 MESSAGE = (
-    f"{SUP} is a superstructure database. MApper cannot compute a single year "
-    "from it yet. Generate this scenario in Separate mode."
+    f"{SUP} is a superstructure database. MApper cannot compute impacts "
+    "from it yet. Generate this scenario again in pLCA Developer."
 )
 METHOD = ["EF v3.1", "climate change", "global warming potential (GWP100)"]
 

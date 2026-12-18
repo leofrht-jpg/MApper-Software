@@ -19,7 +19,7 @@ import { confirmDialog, notify } from '../components/ui/dialogs'
 import { DetailsToggle } from '../components/ui/DetailsToggle'
 import { PremiseKeyManager } from '../components/PremiseKeyManager'
 import { getPLCABaseCandidates, getPLCABaseVersion } from '../api/client'
-import type { PLCABaseVersion, PLCAMode, ProspectiveDB } from '../api/client'
+import type { PLCABaseVersion, ProspectiveDB } from '../api/client'
 import { usePLCAStore } from '../stores/plcaStore'
 import { useProjectStore } from '../stores/projectStore'
 import { useCancellableTask } from '../hooks/useCancellableTask'
@@ -43,7 +43,6 @@ export function PLCADeveloper() {
   const [iam, setIam] = useState<string>('')
   const [ssp, setSsp] = useState<string>('')
   const [years, setYears] = useState<number[]>([])
-  const [mode, setMode] = useState<PLCAMode>('superstructure')
   const [submitError, setSubmitError] = useState<string | null>(null)
   // The base database's ecoinvent version and whether premise accepts it,
   // asked of the backend so an unsupported base is refused before starting.
@@ -143,9 +142,8 @@ export function PLCADeveloper() {
 
   const isGenerating = !!activeJob && !activeJob.done
   const keyConfigured = scenarios?.key_configured !== false
-  const minYears = mode === 'superstructure' ? 2 : 1
   const baseRefused = baseVersion?.base_db === baseDb && baseVersion.supported === false
-  const canSubmit = !isGenerating && keyConfigured && !baseRefused && !!baseDb && !!iam && !!ssp && years.length >= minYears
+  const canSubmit = !isGenerating && keyConfigured && !baseRefused && !!baseDb && !!iam && !!ssp && years.length >= 1
 
   const cancel = useCancellableTask()
 
@@ -165,7 +163,11 @@ export function PLCADeveloper() {
   const handleGenerate = async () => {
     setSubmitError(null)
     try {
-      await generate({ baseDb, iam, ssp, years, mode })
+      // Separate databases only: MApper computes one year per database, and
+      // premise resets every activity code in a superstructure export, so a
+      // BOM cannot link into one. Superstructure support is planned for 0.6.0
+      // (docs/claude/open-items.md); the backend keeps the mode for it.
+      await generate({ baseDb, iam, ssp, years, mode: 'separate' })
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : String(e))
     }
@@ -301,43 +303,7 @@ export function PLCADeveloper() {
 
         <div>
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 6 }}>
-            Database mode
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {(['superstructure', 'separate'] as PLCAMode[]).map((m) => {
-              const on = mode === m
-              return (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  disabled={isGenerating}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 500,
-                    border: `1px solid ${on ? 'var(--mod-plca)' : 'var(--border-default)'}`,
-                    backgroundColor: on ? 'var(--mod-plca)' : 'transparent',
-                    color: on ? '#fff' : 'var(--text-primary)',
-                    cursor: isGenerating ? 'not-allowed' : 'pointer',
-                    transition: 'all var(--duration-fast)',
-                  }}
-                >
-                  {m === 'superstructure' ? 'Superstructure (recommended)' : 'Separate databases'}
-                </button>
-              )
-            })}
-          </div>
-          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 6 }}>
-            {mode === 'superstructure'
-              ? 'Writes one unified database + scenario-difference file. ~6× less storage, requires ≥2 target years.'
-              : 'Writes one full database per target year (legacy). Higher storage cost, independent BW2 databases.'}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 6 }}>
-            Target years ({years.length} selected{mode === 'superstructure' ? ', min 2' : ''})
+            Target years ({years.length} selected)
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {(scenarios?.years ?? []).map((y) => {
@@ -381,9 +347,7 @@ export function PLCADeveloper() {
               {isGenerating ? <Loader2 size={14} strokeWidth={1.5} className="plca-spin" /> : <Wand2 size={14} strokeWidth={1.5} />}
               {isGenerating
                 ? 'Generating…'
-                : mode === 'superstructure'
-                  ? `Generate superstructure (${years.length} year${years.length === 1 ? '' : 's'})`
-                  : `Generate (${years.length} year${years.length === 1 ? '' : 's'})`}
+                : `Generate (${years.length} year${years.length === 1 ? '' : 's'})`}
             </Button>
           </div>
         </div>

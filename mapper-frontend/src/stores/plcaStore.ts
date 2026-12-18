@@ -88,7 +88,7 @@ export const usePLCAStore = create<PLCAStore>((set, get) => {
       }
     },
 
-    generate: async ({ baseDb, iam, ssp, years, mode = 'superstructure' }) => {
+    generate: async ({ baseDb, iam, ssp, years, mode = 'separate' }) => {
       if (!years.length) throw new Error('Select at least one year')
       if (mode === 'superstructure' && years.length < 2) {
         throw new Error('Superstructure mode requires at least two target years')

@@ -213,6 +213,15 @@ follows and the opt-in question is live again.
 both fail at that moment, so the trigger fires on its own rather than waiting
 for someone to reconstruct the argument.
 
+**The UI generates Separate only (after 0.5.3).** On ecoinvent 3.12 the superstructure
+write SUCCEEDS, and premise resets every activity code in it, so a student's
+Single product run fell back to base ecoinvent for every row. pLCA Developer
+no longer offers the mode; every route taking a compute database refuses a
+superstructure (`refuse_superstructure_database`); pickers list existing ones
+disabled (`utils/prospectiveDbs.ts`). The backend mode and the superstructure
+branch stay for 0.6.0 (`docs/claude/open-items.md`). The fallback reasoning
+above is unchanged: it now applies to API callers only.
+
 **What did change.** `fallback_warning` reached the task and the WS `done`
 frame but nothing durable, so a dismissed toast left no trace. The registry
 entry now carries `fallback: true`, and the pLCA database list shows a

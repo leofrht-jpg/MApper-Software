@@ -47,6 +47,7 @@ import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/Covera
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
 import { methodShort } from '../../utils/exportName'
+import { isYearResolvable } from '../../utils/prospectiveDbs'
 
 
 const fmtCount = (n: number) => {
@@ -369,7 +370,9 @@ function ProjectedImpactPanelImpl() {
 
   const scenarios = useMemo(() => {
     const map = new Map<string, { base_db: string; iam: string; ssp: string; years: number[] }>()
-    for (const d of databases) {
+    // Only per-year (separate-mode) databases make a computable scenario; the
+    // backend resolves no superstructure either.
+    for (const d of databases.filter(isYearResolvable)) {
       const key = `${d.base_db}|${d.iam}|${d.ssp}`
       const entry = map.get(key) ?? { base_db: d.base_db, iam: d.iam, ssp: d.ssp, years: [] }
       if (d.year != null) entry.years.push(d.year)

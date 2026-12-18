@@ -9,7 +9,24 @@ deleting it in the PR that resolves it.
 
 ### Backlog
 
-Nothing open.
+- [ ] **0.6.0: Superstructure support.** After 0.5.3, pLCA Developer generates
+  Separate databases only, and every compute route refuses a superstructure
+  (`refuse_superstructure_database` in `api/lca.py`). Missing before it can
+  come back:
+  - SDF year-slice activation in every compute path (single product, multi-item,
+    contribution, multi-year, Monte Carlo, fleet Projected): today each one
+    resolves one database per year and `resolve_prospective_dbs` rejects
+    `year: null`.
+  - Activity matching by name, reference product and location: premise 2.5.2
+    resets every activity code in a superstructure export (`reset_all_codes`),
+    so the code-based translation of BOM links finds nothing and falls back to
+    base ecoinvent.
+  - The superstructure write fails on ecoinvent 3.10 (premise edge case; the
+    engine falls back to per-year databases), so 3.10 projects never produced
+    one and only 3.12 hit the bug.
+  - The Superstructure/Separate selector in pLCA Developer comes back with it,
+    with the backend `mode` parameter and `premise_engine.py`'s superstructure
+    branch, both kept for this.
 
 ### Waiting
 

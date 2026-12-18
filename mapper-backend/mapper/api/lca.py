@@ -641,8 +641,8 @@ def refuse_superstructure_database(name: str | None) -> None:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"{name} is a superstructure database. MApper cannot compute a "
-                "single year from it yet. Generate this scenario in Separate mode."
+                f"{name} is a superstructure database. MApper cannot compute "
+                "impacts from it yet. Generate this scenario again in pLCA Developer."
             ),
         )
 

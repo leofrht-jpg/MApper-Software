@@ -620,6 +620,33 @@ def _build_archetype_source_demand(
     return _ArchetypeDemand(arc, stages, effective_amounts, linked, method_tuples, total_demand)
 
 
+def refuse_superstructure_database(name: str | None) -> None:
+    """400 when ``name`` is a premise superstructure (or year-less) database.
+
+    premise 2.5.2 reassigns every activity code in a superstructure export
+    (``reset_all_codes``), so translating a BOM's ecoinvent keys into one finds
+    nothing: every row falls back to base ecoinvent and the "prospective"
+    result is the static one, with no year to plot. Read from the pLCA
+    registry of the current project; nothing is switched or written. A name
+    the registry does not know (base ecoinvent, an authored database) passes.
+    """
+    if not name:
+        return
+    from mapper.core import plca_storage
+
+    entry = plca_storage.get_metadata(bw2data.projects.current, name)
+    if entry is None:
+        return
+    if entry.get("mode") == "superstructure" or entry.get("year") is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"{name} is a superstructure database. MApper cannot compute "
+                "impacts from it yet. Generate this scenario again in pLCA Developer."
+            ),
+        )
+
+
 @router.post("/lca/calculate-archetype", response_model=ArchetypeLCACalculateResult)
 async def calculate_archetype_lca(body: ArchetypeLCACalculateRequest) -> ArchetypeLCACalculateResult:
     return await run_heavy(_calculate_archetype_lca_sync, body=body)
@@ -630,6 +657,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     from mapper.core.bom_engine import material_key
 
     validate_parameter_scenarios(body.parameter_scenario)
+    refuse_superstructure_database(body.compute_database)
 
     t0 = time.perf_counter()
 
@@ -1579,6 +1607,7 @@ def _calculate_contribution_analysis_sync(
     from mapper.api.parameters import validate_parameter_scenarios
 
     validate_parameter_scenarios(body.parameter_scenario)
+    refuse_superstructure_database(body.compute_database)
     return _compute_contribution_analysis(body)
 
 
@@ -1755,6 +1784,10 @@ async def start_multi_year_contribution(
     compute_databases = (
         [f"{pattern}_{y}" for y in sorted_years] if pattern else [""] * len(sorted_years)
     )
+    # The pattern of a superstructure is its own name (its `_2030-2050` tail
+    # is not a year suffix), so check it as well as each per-year name.
+    for name in [pattern, *compute_databases]:
+        refuse_superstructure_database(name)
 
     task_id = uuid.uuid4().hex
     task = _MYTaskState(planned_years=sorted_years)
@@ -2366,6 +2399,7 @@ async def calculate_multi_product_lca(body: MultiProductLCARequest) -> MultiProd
         raise HTTPException(status_code=400, detail="At least one item is required")
     if not body.methods:
         raise HTTPException(status_code=400, detail="At least one method is required")
+    refuse_superstructure_database(body.compute_database)
 
     results: list[MultiProductItemResult] = []
     success_count = 0

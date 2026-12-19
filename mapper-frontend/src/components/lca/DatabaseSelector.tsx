@@ -10,6 +10,7 @@
 import { useMemo } from 'react'
 
 import type { DatabaseResponse } from '../../api/client'
+import { SUPERSTRUCTURE_DISABLED_TITLE } from '../../utils/prospectiveDbs'
 
 /** A "pattern" identifies a unique IAM × pathway combination — i.e. a
  *  prospective DB family without the trailing year suffix. For static
@@ -29,6 +30,10 @@ export interface DatabasePattern {
   iam?: string
   /** SSP/pathway identifier when prospective. */
   ssp?: string
+  /** A premise superstructure (or year-less) database: listed, not selectable.
+   *  MApper computes one year per database, and premise resets every
+   *  activity code in a superstructure export. */
+  superstructure?: boolean
 }
 
 /** Friendly label for a prospective IAM. */
@@ -62,6 +67,20 @@ export function buildDatabasePatterns(
     if (d.name.toLowerCase().includes('biosphere')) continue
     if (d.is_prospective) {
       const meta = d.prospective_meta ?? {}
+      if (meta.mode === 'superstructure' || (meta.year == null && extractYearSuffix(d.name) == null)) {
+        // Its own entry, never merged into the separate family of the same
+        // scenario (it has no year to add to it).
+        patterns.set(d.name, {
+          pattern: d.name,
+          label: `${[iamLabel((meta.iam ?? '').toUpperCase() || undefined), (meta.ssp ?? '').toUpperCase()].filter(Boolean).join(' ')} · superstructure`,
+          isProspective: true,
+          availableYears: [],
+          iam: (meta.iam ?? '').toUpperCase() || undefined,
+          ssp: meta.ssp ?? undefined,
+          superstructure: true,
+        })
+        continue
+      }
       const pattern = stripYearSuffix(d.name)
       const year = meta.year ?? extractYearSuffix(d.name)
       const iam = (meta.iam ?? '').toUpperCase() || undefined
@@ -172,7 +191,12 @@ export function DatabaseSelector({ databases, value, onChange, disabled, style }
       {prospectiveByIam.map(([iam, items]) => (
         <optgroup key={iam} label={`Prospective: ${iam}`}>
           {items.map((p) => (
-            <option key={p.pattern} value={p.pattern} title={p.pattern}>
+            <option
+              key={p.pattern}
+              value={p.pattern}
+              disabled={p.superstructure}
+              title={p.superstructure ? SUPERSTRUCTURE_DISABLED_TITLE : p.pattern}
+            >
               {p.label}
             </option>
           ))}

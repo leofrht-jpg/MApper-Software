@@ -27,14 +27,22 @@ deleting it in the PR that resolves it.
   - The Superstructure/Separate selector in pLCA Developer comes back with it,
     with the backend `mode` parameter and `premise_engine.py`'s superstructure
     branch, both kept for this.
+- [ ] **The installed app does not stop cleanly by PID.** In the 0.5.4 install
+  check, `kill` on the app's PID left the backend on port 8765, and macOS
+  started MApper again about 5 seconds later (launchd as parent); a second PID
+  stop ended it. Find out why it relaunches (likely the Tauri shell or launchd
+  restoring the app), and make the release routine quit cleanly (Quit from the
+  app menu, or a quit that also stops the sidecar). Build log 0.5.4, Notes.
 
 ### Waiting
 
 - [ ] The Windows student (project "Master Thesis") retries REMIND SSP1-NPi from
-  ecoinvent-3.12-cutoff on 0.5.3 (0.5.2 could not download scenario files;
-  premise 2.5.2 has no SSP1-Base). No test on a real Windows machine since
-  0.5.0; when possible, test 0.5.3 on the Windows laptop in Denmark (a
-  prospective database and an ecoinvent account import).
+  ecoinvent-3.12-cutoff on 0.5.4, generating Separate databases (on 0.5.3 a
+  superstructure from 3.12 computed nothing; premise 2.5.2 has no SSP1-Base).
+  The existing superstructure database is now greyed out and refused. No test
+  on a real Windows machine since 0.5.0; when possible, test 0.5.4 on the
+  Windows laptop in Denmark (a prospective database and an ecoinvent account
+  import).
 - [ ] First frontend-only PR after #284: check that the required backend checks
   pass on Ubuntu and branch protection accepts them.
 - [ ] Deploy the website if not done yet (MApper-Website #20, merged 2026-12-18).

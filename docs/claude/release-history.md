@@ -1,8 +1,23 @@
-# Release history, 0.4.0 to 0.5.3
+# Release history, 0.4.0 to 0.5.4
 
 One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
 each release has the full record (steps, checks, the PRs it contains).
 Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
+
+## 0.5.4 (2026-12-19)
+
+- Tag `v0.5.4` on `12834c1`, published 2026-12-19 09:50 UTC. Release PR #294.
+  Zenodo 10.5281/zenodo.25413389.
+- pLCA Developer generates Separate databases only: on ecoinvent 3.12 a
+  superstructure database computed nothing, because premise resets every
+  activity code in it; existing ones are greyed out and every compute route
+  refuses them (#293). One export file-name pattern, and no more HTTP 500 on
+  names outside Latin-1 (#291). The Base database list offers only what
+  premise can transform (#290).
+- macOS dmg 350,691,231 bytes, SHA-256 `793302c8…bc60b8f`; Windows installer
+  328,660,508 bytes, SHA-256 `6ec6a234…4618c1` (run 50470793397).
+- No test on a real Windows machine before publishing.
+- Log: `build-logs/2026-12-19_0.5.4_12834c1.md` (PR #295).
 
 ## 0.5.3 (2026-12-18)
 

@@ -17,7 +17,7 @@ Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/
 - macOS dmg 350,691,231 bytes, SHA-256 `793302c8…bc60b8f`; Windows installer
   328,660,508 bytes, SHA-256 `6ec6a234…4618c1` (run 50470793397).
 - No test on a real Windows machine before publishing.
-- Log: `build-logs/2026-12-19_0.5.4_12834c1.md` (PR #BUILDLOGPR).
+- Log: `build-logs/2026-12-19_0.5.4_12834c1.md` (PR #295).
 
 ## 0.5.3 (2026-12-18)
 

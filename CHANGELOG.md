@@ -12,17 +12,20 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+## [0.5.4] — 2026-12-19
+
 ### Changed
 
-- pLCA Developer lists only databases premise can use as a base; the others are named in a note.
-- Every exported file now has a name of the same shape: what it is, its key settings, what it is about, and when it was exported, for example `MC_1000it_25m_V2-FH-77-kWh-1-vkm_20261218-1530.xlsx`. Names use plain letters and digits only, so they work on every system, and a second export no longer replaces or collides with the first. Monte Carlo names carry the iteration count; prospective names the IAM, SSP and years; material flows the scope and years. Files exported from the demo project start with `DEMO_` in every case.
+- pLCA Developer lists only databases premise can use as a base; the others are named in a note (#290).
+- Every exported file now has a name of the same shape: what it is, its key settings, what it is about, and when it was exported, for example `MC_1000it_25m_V2-FH-77-kWh-1-vkm_20261218-1530.xlsx`. Names use plain letters and digits only, so they work on every system, and a second export no longer replaces or collides with the first. Monte Carlo names carry the iteration count; prospective names the IAM, SSP and years; material flows the scope and years. Files exported from the demo project start with `DEMO_` in every case (#291).
+- Maintainer documentation: a handover guide for the repository, and where restore points and backups are kept (#288, #289).
 
 ### Fixed
 
-- pLCA Developer generates separate databases only (one per year), and needs one target year at least. The Superstructure option is gone for now: MApper could not compute impacts from a superstructure database, and on ecoinvent 3.12 a run against one silently used static ecoinvent and showed "No data for the selected method". Superstructure databases already in a project are listed greyed out in Single product > Projected and in the LCA Calculator, a selection saved earlier drops them, and every calculation refuses them with a message asking to generate the scenario again. Superstructure support is planned for 0.6.0.
-- Exporting failed with a server error when an archetype, system or configuration name held a character such as an en dash, a curly quote or a letter like ł or č.
-- The subsystem initial-stock template is a CSV file and is now named `.csv` (it was named `.xlsx`, which Excel refused to open).
-- Saving the logs twice on the same day in the desktop app no longer replaces the first file.
+- pLCA Developer generates separate databases only (one per year), and needs one target year at least. The Superstructure option is gone for now: MApper could not compute impacts from a superstructure database, and on ecoinvent 3.12 a run against one silently used static ecoinvent and showed "No data for the selected method". Superstructure databases already in a project are listed greyed out in Single product > Projected and in the LCA Calculator, a selection saved earlier drops them, and every calculation refuses them with a message asking to generate the scenario again. Superstructure support is planned for 0.6.0 (#293).
+- Exporting failed with a server error when an archetype, system or configuration name held a character such as an en dash, a curly quote or a letter like ł or č (#291).
+- The subsystem initial-stock template is a CSV file and is now named `.csv` (it was named `.xlsx`, which Excel refused to open; #291).
+- Saving the logs twice on the same day in the desktop app no longer replaces the first file (#291).
 
 ## [0.5.3] — 2026-12-17
 

@@ -47,7 +47,7 @@ def _detect_version() -> str:
     except Exception:
         pass
 
-    return "0.5.4"
+    return "0.5.5"
 
 
 __version__ = _detect_version()

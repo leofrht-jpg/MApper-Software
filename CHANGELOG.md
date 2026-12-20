@@ -12,6 +12,11 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Changed
+
+- Generating prospective databases in pLCA Developer is faster, and the time saved grows with the number of databases already in the project. Each year's database used to be written with two slow steps: a rebuild of the lookup indexes of the project's database file, covering every database in the project, and a text search index of the new database. The first is no longer done for each year, and the text search index is now built in the background after generation reports done; until it is ready, searching all databases still finds the new activities. The databases themselves are unchanged.
+- pLCA Developer writes the time of each generation stage to the log file (setup, transformation, and for each year: export preparation, database write and processing), so a slow run can be diagnosed from the log.
+
 ## [0.5.4] — 2026-12-19
 
 ### Changed

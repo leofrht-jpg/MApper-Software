@@ -25,6 +25,7 @@ import numpy as np
 from scipy.sparse.linalg import spsolve, splu
 
 from mapper.core import project_storage
+from mapper.core.prospective_writes import is_searchable
 
 logger = logging.getLogger(__name__)
 
@@ -417,6 +418,12 @@ def search_all_activities(
         if remaining <= 0:
             break
         try:
+            # A prospective database MApper generated is written without a
+            # search index, which is built in the background afterwards
+            # (core/prospective_writes.py). Until then search() would find
+            # nothing in it without raising, so scan it instead.
+            if not is_searchable(db_name):
+                raise LookupError("not searchable yet")
             # Whoosh-indexed search — fast
             hits = db.search(q, limit=remaining)
             for act in hits:

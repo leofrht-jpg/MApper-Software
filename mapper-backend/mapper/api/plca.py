@@ -415,6 +415,12 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
             if result.fallback_warning:
                 payload["warning"] = result.fallback_warning
             loop.call_soon_threadsafe(_notify_all, task, payload)
+            # The databases were written without a search index (see
+            # core/prospective_writes.py); build it after "done", never before.
+            # Until it is built, "search all databases" scans them instead.
+            from mapper.core.prospective_writes import build_search_indexes_in_background
+
+            build_search_indexes_in_background(project, list(result.names))
         except CancelledOperation:
             # Cancellation skips the registry write — incomplete prospective
             # databases must not appear in the UI. The bw2 db itself may

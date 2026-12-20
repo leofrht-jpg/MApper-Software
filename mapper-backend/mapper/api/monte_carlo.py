@@ -465,13 +465,15 @@ def _translation_map(
     compute_database: str | None,
 ) -> dict[tuple[str, str], tuple[str, str] | None]:
     """Map each source-db key to its key in ``compute_database`` (or itself)."""
-    from mapper.api.lca import _translate_demand_to_database
+    from mapper.api.lca import _new_translator, _translate_demand_to_database
 
     if not compute_database:
         return {k: k for k in keys}
     out: dict[tuple[str, str], tuple[str, str] | None] = {}
+    translator = _new_translator()  # one index per run, not per key
     for k in keys:
-        translated, _ = _translate_demand_to_database({k: 1.0}, compute_database)
+        translated, _ = _translate_demand_to_database(
+            {k: 1.0}, compute_database, translator=translator, guard=False)
         out[k] = next(iter(translated), None) if translated else None
     return out
 
@@ -1496,7 +1498,7 @@ def _get_pedigree_coverage_sync(
     scope: str = "all",
     compute_database: str | None = None,
 ) -> PedigreeCoverage:
-    from mapper.api.lca import _build_archetype_source_demand, _translate_demand_to_database
+    from mapper.api.lca import _build_archetype_source_demand, _new_translator, _translate_demand_to_database
     from mapper.core.bw2_wrapper import PersistentLCARunner
     from mapper.core.material_pedigree_storage import load_library
 
@@ -1514,13 +1516,14 @@ def _get_pedigree_coverage_sync(
     # factorization -- so contributions cost ~0.02 s per distinct activity
     # rather than a solve per row.
     runner = PersistentLCARunner()
+    translator = _new_translator(bundle.linked)  # one index per run, not per key
     unit: dict[tuple[str, str], float] = {}
     for m in bundle.linked:
         link = m.ecoinvent_activity
         key = (link.database, link.code)
         if key in unit:
             continue
-        d, _ = _translate_demand_to_database({key: 1.0}, compute_database)
+        d, _ = _translate_demand_to_database({key: 1.0}, compute_database, translator=translator, guard=False)
         if not d:
             unit[key] = 0.0
             continue
@@ -1530,7 +1533,8 @@ def _get_pedigree_coverage_sync(
     unit_label = ""
     if bundle.linked:
         first = bundle.linked[0].ecoinvent_activity
-        d, _ = _translate_demand_to_database({(first.database, first.code): 1.0}, compute_database)
+        d, _ = _translate_demand_to_database(
+            {(first.database, first.code): 1.0}, compute_database, translator=translator, guard=False)
         if d:
             unit_label = runner(d, [method_tuple]).get(method_tuple, (0.0, ""))[1]
 

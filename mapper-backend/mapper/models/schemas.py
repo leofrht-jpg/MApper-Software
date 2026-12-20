@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from mapper.models.authored_schemas import AuthoredUncertainty, CoverageGap
+from mapper.models.link_schemas import LinkTranslationSummary
 
 
 # ── Phase 0 ──────────────────────────────────────────────────────────────────
@@ -394,10 +395,12 @@ class ArchetypeLCACalculateResult(BaseModel):
     # client-side without round-tripping back to the request).
     compute_database: str | None = None
     parameter_scenario: str | None = None
-    # Translation warnings from `_translate_demand_to_database` (e.g. an
-    # activity carried by base ecoinvent but missing from a premise-generated
-    # variant). Empty when `compute_database` is None or every key resolved.
+    # Non-fatal warnings from the database translation (e.g. a compute
+    # database not in this project). Link fallbacks are in link_translation.
     warnings: list[str] = []
+    #: How the links to the base were found in each prospective database
+    #: (core/prospective_links.py). Empty when no prospective database is used.
+    link_translation: list[LinkTranslationSummary] = Field(default_factory=list)
     #: Indicators this result cannot speak for: a PARTIAL authored activity it
     #: used has no flow characterised by that method, so its contribution is
     #: unknown, not zero. An annotation -- never changes a number.
@@ -838,6 +841,9 @@ class ArchetypeTrajectoryResult(BaseModel):
     years: list[ArchetypeTrajectoryYear]
     elapsed_seconds: float = 0.0
     warnings: list[str] = []
+    #: How the links to the base were found in each anchor database (one per anchor year)
+    #: (core/prospective_links.py). Empty when no prospective database is used.
+    link_translation: list[LinkTranslationSummary] = Field(default_factory=list)
     #: Compute-time provenance. ``None`` on results stored before this
     #: shipped -- a builder writes "not recorded", NEVER today's date.
     computed_at: str | None = None          # ISO-8601 UTC
@@ -1185,9 +1191,11 @@ class ContributionAnalysisResult(BaseModel):
     #: True when this response was served from the in-memory cache (``elapsed_seconds``
     #: is then the original run's time).
     cached: bool = False
-    # Non-fatal warnings collected during computation (e.g. fell back to base
-    # DB for activities not present in the requested compute_database).
+    # Non-fatal warnings collected during computation.
     warnings: list[str] = Field(default_factory=list)
+    #: How the links to the base were found in each prospective database
+    #: (core/prospective_links.py). Empty when no prospective database is used.
+    link_translation: list[LinkTranslationSummary] = Field(default_factory=list)
     #: Whether the indicator rests on a partial authored activity. None = not
     #: recorded (a result stored before the check existed).
     coverage_gaps: list[CoverageGap] | None = None

@@ -768,5 +768,25 @@
     "anchor": "diag-database-delete-refused",
     "origin": "backend",
     "surface": "database-explorer"
+  },
+  "prospective_links_fell_back": {
+    "title": "Linked activities not found in the prospective database",
+    "summary": "{value} of {count} linked activities fell back to {name}; results static",
+    "cause": "The prospective database has no activity with the same name, reference product and location (or several, or a different unit), so these rows were computed on the base database.",
+    "fix": "Check the list in Details. If many rows fell back, regenerate the prospective database from this base in pLCA Developer.",
+    "severity": "warning",
+    "anchor": "diag-prospective-links-fell-back",
+    "origin": "frontend",
+    "surface": "prospective-links"
+  },
+  "prospective_db_mismatch": {
+    "title": "Prospective database does not match its base",
+    "summary": "Refused: the prospective database does not match {name}",
+    "cause": "More than half of the activities this run links were not found in the prospective database, so the result would be the static one.",
+    "fix": "Regenerate the prospective database from this base in pLCA Developer, then run again.",
+    "severity": "error",
+    "anchor": "diag-prospective-db-mismatch",
+    "origin": "backend",
+    "surface": "prospective-links"
   }
 }

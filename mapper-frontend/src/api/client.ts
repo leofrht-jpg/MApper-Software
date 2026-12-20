@@ -1705,6 +1705,28 @@ export interface StageBreakdownEntry {
   by_stage: Record<string, number>
 }
 
+/** A linked activity that stayed on the base database: its result is static. */
+export interface LinkFallback {
+  database: string
+  code: string
+  name: string
+  location: string
+  reason: 'missing' | 'ambiguous' | 'unit_mismatch'
+}
+
+/** How a run's links to the base were found in one prospective database:
+ * by code, by name + reference product + location (premise 2.5.2 re-codes
+ * every dataset; normal), or not at all (fell back to the base). */
+export interface LinkTranslationSummary {
+  database: string
+  base_database: string | null
+  linked: number
+  by_code: number
+  by_attributes: number
+  fell_back: number
+  fallbacks: LinkFallback[]
+}
+
 export interface ArchetypeLCACalculateResult {
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
@@ -1727,6 +1749,9 @@ export interface ArchetypeLCACalculateResult {
   // when `scope == "all"`. Shape: {method_label: {stage_name: score}}.
   // Sum of stage values per method equals the method total.
   stage_breakdown?: StageBreakdownEntry[] | null
+  /** How the links to the base were found in each prospective database (one
+   * per database, i.e. per year). Empty without a prospective database. */
+  link_translation?: LinkTranslationSummary[]
 }
 
 export interface CalculateArchetypeLCAOptions {
@@ -1745,7 +1770,8 @@ export async function calculateArchetypeLCA(
   options: CalculateArchetypeLCAOptions = {},
 ): Promise<ArchetypeLCACalculateResult> {
   const { stageAmounts, amount, computeDatabase, parameterScenario, signal } = options
-  return request<ArchetypeLCACalculateResult>('/lca/calculate-archetype', {
+  // Coded: a refused prospective run (prospective_db_mismatch) keeps its code.
+  return requestCoded<ArchetypeLCACalculateResult>('/lca/calculate-archetype', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1966,6 +1992,9 @@ export interface ContributionAnalysisResult {
   // Reproducibility stamps.
   computed_at?: string | null
   mapper_version?: string | null
+  /** How the links to the base were found in each prospective database (one
+   * per database, i.e. per year). Empty without a prospective database. */
+  link_translation?: LinkTranslationSummary[]
 }
 
 export interface ProspectiveYearsResponse {
@@ -3595,6 +3624,9 @@ export interface ImpactAssessmentMeta {
   dsm_scenario_id?: string | null
   year_to_database: Record<number, string>
   warnings?: string[]
+  /** How the links to the base were found in each prospective database (one
+   * per database, i.e. per year). Empty without a prospective database. */
+  link_translation?: LinkTranslationSummary[]
 }
 
 export interface ImpactAssessmentResult {

@@ -28,6 +28,7 @@ import {
   type MultiYearContributionResult,
 } from '../../api/client'
 import { Button } from '../ui/Button'
+import { LinkTranslationNote, linkFallbackTotals } from '../impact/LinkTranslationNote'
 import { CollapsibleCard } from '../ui/CollapsibleCard'
 import { ChartExportButton } from '../charts/ChartExportButton'
 import { ChartExportContainer } from '../charts/ChartExportContainer'
@@ -59,6 +60,11 @@ interface Props {
 export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, loadingStartedAt: _loadingStartedAt }: Props) {
   const [view, setView] = useState<View>('trajectory')
   const [snapshotYear, setSnapshotYear] = useState<number>(result.years[0] ?? 0)
+  // One summary per year's prospective database.
+  const allLinkSummaries = useMemo(
+    () => result.years.flatMap((y) => result.results[String(y)]?.link_translation ?? []),
+    [result.years, result.results],
+  )
   const [exporting, setExporting] = useState(false)
   const trajectoryChartRef = useRef<HTMLDivElement>(null)
   const evolutionChartRef = useRef<HTMLDivElement>(null)
@@ -184,6 +190,12 @@ export function MultiYearTrajectoryPanel({ result, loadingPhase: _loadingPhase, 
           </span>
         )}
       </div>
+
+      {linkFallbackTotals(allLinkSummaries) && (
+        <div style={{ marginBottom: 'var(--space-3)' }}>
+          <LinkTranslationNote summaries={allLinkSummaries} testId="multi-year-links" />
+        </div>
+      )}
 
       {result.warnings.length > 0 && (
         <div

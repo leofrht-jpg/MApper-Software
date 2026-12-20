@@ -22,6 +22,9 @@ at 0.3.1 and is kept from here on.
 
 ### Fixed
 
+- **Prospective results computed on databases generated with MApper 0.5.2 to 0.5.4 were static, and should be rerun.** premise 2.5.2 (shipped since 0.5.2) gives every activity in a generated database a new code, and MApper looked up each linked activity of an archetype by its code only, so every row fell back to the base ecoinvent database. Prospective archetype results (Single product Prospective, contribution analysis, the multi-year trajectory) and fleet Projected results on those databases were therefore the static results. Databases generated with earlier versions kept their codes and are not affected. Linked activities are now found by code, or else by the same name, reference product and location with the same unit.
+- A prospective result now says when linked activities were not found in the prospective database, how many, and which ones (not found, several matches, or a different unit): those rows are computed on the base database. A run where more than half of them are not found is refused, with a message to regenerate the prospective database.
+
 - Two changes to the same project's databases no longer run at the same time. Generating prospective databases, importing ecoinvent, deleting a database, writing an authored database, and switching, copying, renaming, importing or deleting a project now wait for one another, which avoids "database is locked" errors on Windows. The background search index pauses for any of them and continues afterwards.
 - A search index cut short (MApper closed, or an error) is never treated as complete: searching all databases keeps finding the activities, and the index is built again when MApper starts or the project is opened.
 - The whole app no longer stops responding while a project create, copy, rename, import or delete, or an LCIA method uninstall, waits for another database operation to finish.

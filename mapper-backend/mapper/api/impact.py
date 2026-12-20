@@ -546,6 +546,15 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     simple_label=interpolate,
                 )
 
+                # One translator for the system and its subsystems: the link
+                # summary and the guard cover the whole run.
+                from mapper.core.prospective_links import LinkTranslator, base_db_for
+
+                run_base = body.base_db or (scenario.base_db if scenario else None)
+                run_project = bw2data.projects.current
+                link_translator = LinkTranslator(
+                    base_db_for_target=lambda t: run_base or base_db_for(run_project, t))
+
                 def _make_pipeline_local(sim_result, cohort_map, subsystem_name=None):
                     # A dependent subsystem's simulation tracks no ages, so it
                     # cannot resolve a row at its vintage; the pipeline then
@@ -568,8 +577,9 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                             prospective_dbs=prosp,
                             # The UI sends the base inside each LCI scenario,
                             # not as body.base_db.
-                            fallback_base_db=body.base_db or (scenario.base_db if scenario else None),
+                            fallback_base_db=run_base,
                             temporal_mode=body.temporal_mode,
+                            link_translator=link_translator,
                             **sub_kwargs,
                         )
                     return DSMLCAPipeline(
@@ -629,6 +639,7 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     dsm_scenario_id=resolved_dsm_scenario_id,
                     year_to_database=yr_to_db,
                     warnings=setup_warnings + run_warnings,
+                    link_translation=link_translator.summaries(),
                 )
                 sc_out = ImpactAssessmentResult(
                     task_id=task_id, meta=sc_meta, results=sc_results,

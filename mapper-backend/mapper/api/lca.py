@@ -683,17 +683,22 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     # call and the per-material contribution share loop below.
     translation_map: dict[tuple[str, str], tuple[str, str]] = {}
     warnings: list[str] = []
+    link_translation: list[dict] = []
     if body.compute_database:
+        translator = _new_translator(linked)
         single_keys = {k: 1.0 for k in total_demand.keys()}
-        translated_singles, warnings = _translate_demand_to_database(single_keys, body.compute_database)
+        # The whole demand first: the guard and the summary line see every link.
+        translated_singles, warnings = _translate_demand_to_database(
+            single_keys, body.compute_database, translator=translator)
         # `_translate_demand_to_database` aggregates by translated key. To
-        # recover the source→translated correspondence (the helper drops
-        # the source key after translation), iterate per-key with warnings
-        # silenced to avoid duplicate emission.
+        # recover the source→translated correspondence, iterate per key with
+        # the SAME translator (its caches answer) and no guard.
         for src_key in total_demand.keys():
-            one, _ = _translate_demand_to_database({src_key: 1.0}, body.compute_database)
+            one, _ = _translate_demand_to_database(
+                {src_key: 1.0}, body.compute_database, translator=translator, guard=False)
             translation_map[src_key] = next(iter(one.keys()))
         del translated_singles  # bulk-translated set used only for warning emission
+        link_translation = translator.summaries()
     else:
         for src_key in total_demand.keys():
             translation_map[src_key] = src_key
@@ -818,6 +823,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
         compute_database=body.compute_database,
         parameter_scenario=body.parameter_scenario,
         warnings=warnings,
+        link_translation=link_translation,
         stage_breakdown=stage_breakdown,
     )
 
@@ -945,6 +951,7 @@ def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> Ar
             "a single point (no curve). Generate more years to interpolate."
         )
 
+    translator = _new_translator(bundle.linked)
     try:
         runner = MultiDBPersistentRunner()
         per_year, solve_warnings = _trajectory_year_scores(
@@ -955,7 +962,11 @@ def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> Ar
             runner=runner,
             year_start=body.year_start,
             year_end=body.year_end,
+            translate=lambda demand, db: _translate_demand_to_database(
+                demand, db, translator=translator),
         )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Trajectory LCA failed: {e}")
     warnings.extend(solve_warnings)
@@ -993,6 +1004,8 @@ def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> Ar
         years=years,
         elapsed_seconds=elapsed,
         warnings=warnings,
+        # One summary per anchor database, i.e. per anchor year.
+        link_translation=translator.summaries(),
     )
 
 
@@ -1149,19 +1162,40 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
 _contribution_cache: dict[tuple, dict] = {}
 
 
+def _new_translator(linked_materials=()):
+    """A LinkTranslator for one run, knowing each prospective database's base
+    (pLCA registry) and the BOM links' own attributes (used only when the base
+    activity cannot be read)."""
+    from mapper.core.prospective_links import LinkTranslator, base_db_for
+
+    project = bw2data.projects.current
+    t = LinkTranslator(base_db_for_target=lambda target: base_db_for(project, target))
+    # Linked rows only (bundle.linked); remember_links skips anything without a key.
+    t.remember_links(m.ecoinvent_activity for m in linked_materials)
+    return t
+
+
 def _translate_demand_to_database(
     demand: dict[tuple[str, str], float],
     compute_database: str | None,
+    translator: Any = None,
+    guard: bool = True,
 ) -> tuple[dict[tuple[str, str], float], list[str]]:
     """Re-key a demand dict to run against ``compute_database`` (a premise-
-    generated prospective DB, typically). For each key, look up the same
-    ``code`` inside ``compute_database``. If found, use the translated key.
-    If not found (the activity wasn't carried over by premise, was renamed,
-    or was dropped), fall back to the original key and record a warning so
-    the frontend can flag the result as partially translated.
+    generated prospective DB, typically).
 
-    When ``compute_database`` is None or matches every demand key's source
-    DB, returns the demand unchanged with no warnings.
+    Each base link is looked up by code, then by its base activity's name,
+    reference product and location (premise 2.5.2 gives every dataset a new
+    code); one that still cannot be matched keeps its source key. The decision
+    is ``core/prospective_links.resolve_link_db``; ``translator`` (a
+    ``LinkTranslator``) carries the caches and the tally across the calls of
+    one run, and its ``summary()`` is what the result reports.
+
+    ``guard`` (whole-demand calls): refuse with 422 ``prospective_db_mismatch``
+    when more than ``MAX_FALLBACK_SHARE`` of this call's base links fell back,
+    and log one summary line. Per-key calls pass ``guard=False``.
+
+    Fallbacks are reported in the structured summary, not as warning strings.
     """
     if not compute_database:
         return demand, []
@@ -1176,41 +1210,34 @@ def _translate_demand_to_database(
             "computing against source databases instead."
         ]
 
-    # The decision is SHARED with the fleet path -- see core/prospective_links.
-    # This function already probed and fell back; what it lacked was the
-    # base_db rule, so a link into a generated database (mapper-tailpipe)
-    # produced a warning on every row for behaviour that is CORRECT rather
-    # than degraded. The base is read from the pLCA registry, the same
-    # registry resolve_prospective_dbs uses.
-    from mapper.core.prospective_links import base_db_for, resolve_link_db
+    from mapper.core.prospective_links import (
+        LinkTranslator,
+        ProspectiveLinkMismatch,
+        base_db_for,
+        summary_line,
+    )
 
-    base_db = base_db_for(bw2data.projects.current, compute_database)
-
-    _exists_cache: dict[tuple[str, str], bool] = {}
-
-    def _exists(db: str, code: str) -> bool:
-        key = (db, code)
-        hit = _exists_cache.get(key)
-        if hit is None:
-            try:
-                bw2data.get_activity(key)
-                hit = True
-            except Exception:
-                hit = False
-            _exists_cache[key] = hit
-        return hit
+    if translator is None:
+        project = bw2data.projects.current
+        translator = LinkTranslator(base_db_for_target=lambda t: base_db_for(project, t))
 
     translated: dict[tuple[str, str], float] = {}
-    warnings: list[str] = []
     for (src_db, code), amount in demand.items():
-        use_db, warning = resolve_link_db(
-            src_db, code, compute_database, base_db, _exists
-        )
-        if warning and warning not in warnings:
-            warnings.append(warning)
-        key = (use_db, code)
+        res = translator.resolve(src_db, code, compute_database)
+        key = (res.database, res.code)
         translated[key] = translated.get(key, 0.0) + amount
-    return translated, warnings
+
+    if guard:
+        try:
+            s = translator.check(compute_database, demand.keys())
+        except ProspectiveLinkMismatch as exc:
+            logger.warning("%s; run refused", summary_line(exc.summary))
+            raise HTTPException(status_code=422, detail={
+                "error": "prospective_db_mismatch", "message": str(exc), "summary": exc.summary,
+            })
+        if s:
+            logger.info(summary_line(s))
+    return translated, []
 
 
 def _build_archetype_demand(
@@ -1365,9 +1392,11 @@ def _compute_contribution_analysis(
     # cache. Warnings (e.g. fallbacks for missing keys) are surfaced on the
     # response so the frontend can flag partial translations.
     source_keys = set(demand)
+    translator = _new_translator()
     demand, translation_warnings = _translate_demand_to_database(
-        demand, body.compute_database
+        demand, body.compute_database, translator=translator
     )
+    link_translation = translator.summaries()
 
     cache_key = (target_descriptor, method_tuple, scope, body.year, body.compute_database)
     cached = _contribution_cache.get(cache_key)
@@ -1462,7 +1491,8 @@ def _compute_contribution_analysis(
                 try:
                     for stage_name, raw_stage_demand in per_stage_demand.items():
                         translated, _ = _translate_demand_to_database(
-                            raw_stage_demand, body.compute_database
+                            raw_stage_demand, body.compute_database,
+                            translator=translator, guard=False,
                         )
                         if not translated:
                             by_stage.append({
@@ -1585,6 +1615,7 @@ def _compute_contribution_analysis(
         elapsed_seconds=elapsed,
         cached=not needs_recompute,
         warnings=list(translation_warnings),
+        link_translation=link_translation,
         computed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         mapper_version=_mapper_version,
     )
@@ -1696,7 +1727,9 @@ def _build_multi_year_result(
             year=y,
             score=per_year_results[y].score,
             compute_database=per_year_results[y].compute_database,
-            has_warnings=bool(per_year_results[y].warnings),
+            # Fallbacks are in link_translation now, not in warnings.
+            has_warnings=bool(per_year_results[y].warnings)
+            or any(lt.fell_back for lt in per_year_results[y].link_translation),
         )
         for y in sorted_years
     ]
@@ -1887,7 +1920,9 @@ async def start_multi_year_contribution(
             task.stage = "cancelled"
             _safe_notify({"type": "cancelled", "task_id": task_id})
         except HTTPException as exc:
-            task.error = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+            d = exc.detail
+            task.error = d if isinstance(d, str) else (
+                d.get("message") if isinstance(d, dict) and isinstance(d.get("message"), str) else str(d))
             task.done = True
             _safe_notify({"type": "error", "error": task.error})
         except Exception as exc:

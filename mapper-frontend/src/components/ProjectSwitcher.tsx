@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { useProjectStore } from '../stores/projectStore'
 import { ComputeOverlay } from './ui/ComputeOverlay'
+import { BrightwayWaitLine } from './ui/BrightwayWaitNote'
+import { useBrightwayWait } from '../hooks/useBrightwayWait'
 import { IDENTIFIER_INPUT_PROPS } from './ui/identifierInput'
 
 type Mode = 'idle' | 'new' | 'duplicate' | 'rename' | 'confirm-delete'
@@ -49,8 +51,10 @@ export function ProjectSwitcher() {
     exportProject,
     importProject,
     isLoading,
+    pendingWrite,
     fetchProjects,
   } = useProjectStore()
+  const waitMessage = useBrightwayWait(pendingWrite)
 
   // Always reflect the live backend: fetch fresh whenever the dropdown opens
   // (covers the case where the initial mount fetch raced an unready sidecar and
@@ -231,8 +235,21 @@ export function ProjectSwitcher() {
       <ComputeOverlay
         active={busy === 'export' || busy === 'import'}
         title={busy === 'export' ? 'Exporting project' : 'Importing project'}
-        detail={busy === 'export' ? (currentProject ?? undefined) : 'Unpacking the archive and installing its storage'}
+        detail={busy === 'export'
+          ? (currentProject ?? undefined)
+          : (waitMessage ?? 'Unpacking the archive and installing its storage')}
         data-testid="project-transfer-progress"
+      />
+      {/* A project operation that waits for another Brightway write (a pLCA
+          generation writing a year) says so here, below the switcher, whether
+          or not the menu is open. */}
+      <BrightwayWaitLine
+        message={waitMessage}
+        style={{
+          position: 'absolute', top: 'calc(100% + 6px)', right: 0, width: 300, zIndex: 20,
+          padding: '6px 10px', background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)',
+        }}
       />
       <button
         onClick={toggleOpen}

@@ -456,10 +456,39 @@ class ProspectiveDBGenerator:
 
             reenable_mapper_loggers()
 
+    def _write_progress(self, names: list[str]) -> dict:
+        """Progress hooks for the write of ``names``: one stage per database
+        ("Writing 2035"), the preparation of the next one in between, and a
+        stage while the write waits for another Brightway write to finish."""
+        n = len(names)
+
+        def pct(i: int, part: float) -> float:
+            return 0.8 + 0.19 * (i + part) / n
+
+        def on_start(name: str) -> None:
+            from mapper.core.brightway_lock import set_detail
+
+            label = _writing(name)
+            set_detail(label.lower())
+            self._emit(label, pct(names.index(name), 0.5))
+
+        def on_end(name: str) -> None:
+            i = names.index(name)
+            if i + 1 < n:
+                self._emit(_preparing(names[i + 1]), pct(i + 1, 0.0))
+
+        def on_wait(holder: dict | None) -> None:
+            self._emit(waiting_stage(holder), 0.8)
+
+        def on_acquired() -> None:  # after a wait, preparation starts now
+            self._emit(_preparing(names[0]), 0.8)
+
+        return {"on_start": on_start, "on_end": on_end, "on_wait": on_wait, "on_acquired": on_acquired}
+
     def _generate(self) -> GenerationResult:
         key = load_premise_key()
 
-        self._emit("initialising", 0.02)
+        self._emit(STAGE_SETUP, 0.02)
         new_database = NewDatabase if NewDatabase is not None else load_premise()
         self.iam_dir.mkdir(parents=True, exist_ok=True)
         scenarios = [
@@ -492,13 +521,10 @@ class ProspectiveDBGenerator:
             keep_imports_uncertainty=False,
         )
         _log_stage(f"pLCA stage: setup done at {time.time() - t0:.1f} s")
-        self._emit("loading inventories", 0.1)
-
-        self._emit("applying transformations", 0.2)
+        self._emit(STAGE_CALCULATIONS, 0.2)
         ndb.update()
         t_update = time.time()
         _log_stage(f"pLCA stage: update done at {t_update - t0:.1f} s ({len(self.years)} year(s))")
-        self._emit("transformations complete", 0.75)
 
         scenarios_meta = [
             {"iam": self.iam, "ssp": self.ssp, "year": y} for y in self.years
@@ -507,9 +533,9 @@ class ProspectiveDBGenerator:
         if self.mode == "superstructure":
             db_name = superstructure_db_name(self.base_db, self.iam, self.ssp, self.years)
             self.sdf_dir.mkdir(parents=True, exist_ok=True)
-            self._emit("writing superstructure database", 0.85)
+            self._emit("Preparing the superstructure database", 0.8)
             try:
-                with _timed_writes([db_name], t_update):
+                with _timed_writes([db_name], t_update, self._write_progress([db_name])):
                     ndb.write_superstructure_db_to_brightway(
                         name=db_name,
                         filepath=str(self.sdf_dir),
@@ -527,7 +553,7 @@ class ProspectiveDBGenerator:
                     "falling back to separate databases.\n%s",
                     tb,
                 )
-                self._emit("superstructure failed, falling back to separate", 0.87)
+                self._emit("Superstructure failed, writing separate databases", 0.8)
                 fallback_warning = (
                     "Superstructure generation failed. Falling back to separate "
                     f"databases. Error: {exc}"
@@ -536,10 +562,10 @@ class ProspectiveDBGenerator:
                     prospective_db_name(self.base_db, self.iam, self.ssp, year)
                     for year in self.years
                 ]
-                with _timed_writes(names, time.time()):
+                with _timed_writes(names, time.time(), self._write_progress(names)):
                     ndb.write_db_to_brightway(name=names)
                 _log_stage(f"pLCA stage: done (fallback) at {time.time() - t0:.1f} s")
-                self._emit(f"done (fallback) in {time.time() - t0:.0f}s", 1.0)
+                self._emit(STAGE_DONE, 1.0)
                 return GenerationResult(
                     mode="separate",
                     names=names,
@@ -548,7 +574,7 @@ class ProspectiveDBGenerator:
                 )
             sdf_path = self.sdf_dir / f"scenario_diff_{db_name}.xlsx"
             _log_stage(f"pLCA stage: done at {time.time() - t0:.1f} s")
-            self._emit(f"done in {time.time() - t0:.0f}s", 1.0)
+            self._emit(STAGE_DONE, 1.0)
             return GenerationResult(
                 mode="superstructure",
                 names=[db_name],
@@ -560,12 +586,39 @@ class ProspectiveDBGenerator:
             prospective_db_name(self.base_db, self.iam, self.ssp, year)
             for year in self.years
         ]
-        self._emit("writing databases to brightway", 0.85)
-        with _timed_writes(names, t_update):
+        self._emit(_preparing(names[0]), 0.8)
+        with _timed_writes(names, t_update, self._write_progress(names)):
             ndb.write_db_to_brightway(name=names)
         _log_stage(f"pLCA stage: done at {time.time() - t0:.1f} s")
-        self._emit(f"done in {time.time() - t0:.0f}s", 1.0)
+        self._emit(STAGE_DONE, 1.0)
         return GenerationResult(mode="separate", names=names, scenarios=scenarios_meta)
+
+
+#: Stage labels sent on the pLCA progress socket. premise transforms every year
+#: in one pass, so the calculations are one stage, not one per year.
+STAGE_SETUP = "Setup"
+STAGE_CALCULATIONS = "Calculations (all years)"
+STAGE_DONE = "Done"
+
+
+def _year_of(name: str) -> str:
+    tail = name.rsplit("_", 1)[-1]
+    return tail if tail.isdigit() else "the superstructure database"
+
+
+def _writing(name: str) -> str:
+    return f"Writing {_year_of(name)}"
+
+
+def _preparing(name: str) -> str:
+    return f"Preparing {_year_of(name)}"
+
+
+def waiting_stage(holder: dict | None) -> str:
+    """The stage shown while a pLCA write waits for another Brightway write."""
+    from mapper.core.brightway_lock import describe
+
+    return f"Waiting for {describe(holder)} to finish"
 
 
 def _log_stage(message: str) -> None:
@@ -601,7 +654,7 @@ def _start_line() -> str:
 
 
 @contextmanager
-def _timed_writes(names: list[str], since: float):
+def _timed_writes(names: list[str], since: float, hooks: dict | None = None):
     """premise's Brightway write of ``names`` made lean (prospective_writes),
     with one mapper.log line per database: export preparation (from ``since``
     or the end of the previous database's write to the start of this one),
@@ -609,7 +662,11 @@ def _timed_writes(names: list[str], since: float):
     from mapper.core.brightway_lock import brightway_write
     from mapper.core.prospective_writes import lean_writes
 
-    with brightway_write("pLCA generation"), lean_writes(names) as stages:
+    hooks = hooks or {}
+    with brightway_write("pLCA generation", on_wait=hooks.get("on_wait")), \
+            lean_writes(names, hooks.get("on_start"), hooks.get("on_end")) as stages:
+        if hooks.get("on_acquired"):
+            hooks["on_acquired"]()
         try:
             yield stages
         finally:

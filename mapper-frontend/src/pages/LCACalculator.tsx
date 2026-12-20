@@ -78,6 +78,8 @@ import { StopButton } from '../components/ui/StopButton'
 import { useCancellableTask } from '../hooks/useCancellableTask'
 import { indicatorLabel, indicatorLabelIn, methodPath } from '../utils/methodLabels'
 import { methodShort } from '../utils/exportName'
+import { useSearchIndexStatus } from '../hooks/useSearchIndexStatus'
+import { searchScanHint, unfinishedSearchIndexes } from '../utils/brightwayWait'
 
 type FUMode = 'archetype' | 'activity'
 type Scope = 'inflows' | 'stock' | 'outflows' | 'all'
@@ -217,6 +219,10 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
   // Activity-mode database selector
   const [databases, setDatabases] = useState<DatabaseResponse[]>([])
   const [selectedDb, setSelectedDb] = useSessionState<string | null>('lcaCalculator.selectedDb', null)
+  // "Search all databases" runs when no database is selected. A database whose
+  // search index is still being built is scanned instead, which is slower.
+  const searchAllActive = fuMode === 'activity' && !selectedDb && actSearchQuery.trim().length >= 2
+  const scanHint = searchScanHint(unfinishedSearchIndexes(useSearchIndexStatus(searchAllActive)))
 
   // Compute-against database (the DB the contribution analysis runs through).
   // Stored as a *pattern* (year-stripped for prospective; equal to the DB
@@ -1335,6 +1341,11 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     // offers prospective DBs as a compute target (#3 excluded).
                     sourceKey={selectedDb}
                   />
+                  {searchAllActive && scanHint && (
+                    <div role="status" data-testid="search-all-scan-hint" style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                      {scanHint}
+                    </div>
+                  )}
                   {actError && (
                     <div style={{
                       marginTop: 6, padding: '6px 10px',

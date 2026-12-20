@@ -8,6 +8,7 @@
  */
 
 import { create } from 'zustand'
+import type { BrightwayOp } from '../utils/brightwayWait'
 import {
   type DatabaseResponse,
   type ProjectResponse,
@@ -28,6 +29,9 @@ interface ProjectStore {
   projects: ProjectResponse[]
   databases: DatabaseResponse[]
   isLoading: boolean
+  /** The project operation whose request is running, if any. While it waits
+   * for another Brightway write, `<BrightwayWaitNote op={pendingWrite}>` says so. */
+  pendingWrite: BrightwayOp | null
 
   fetchProjects: () => Promise<void>
   switchProject: (name: string) => Promise<void>
@@ -90,6 +94,7 @@ export const useProjectStore = create<ProjectStore>((set) => ({
   projects: [],
   databases: [],
   isLoading: false,
+  pendingWrite: null,
 
   fetchProjects: async () => {
     set({ isLoading: true })
@@ -123,12 +128,12 @@ export const useProjectStore = create<ProjectStore>((set) => ({
   },
 
   switchProject: async (name: string) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project switch' })
     try {
       await apiSwitchProject(name)
       await refreshProjectsAndDatabases(set, name)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 
@@ -154,27 +159,27 @@ export const useProjectStore = create<ProjectStore>((set) => ({
   },
 
   createProject: async (name: string) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project create' })
     try {
       const res = await apiCreateProject(name)
       await refreshProjectsAndDatabases(set, res.name)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 
   duplicateProject: async (sourceName: string, newName: string) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project copy' })
     try {
       const res = await apiDuplicateProject(sourceName, newName)
       await refreshProjectsAndDatabases(set, res.name)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 
   renameProject: async (name: string, newName: string) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project rename' })
     try {
       const res = await apiRenameProject(name, newName)
       // The rename moves storage, so this refresh is not cosmetic: the backend
@@ -182,17 +187,17 @@ export const useProjectStore = create<ProjectStore>((set) => ({
       // and database list all have to be re-read together.
       await refreshProjectsAndDatabases(set, res.name)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 
   deleteProject: async (name: string) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project delete' })
     try {
       const res = await apiDeleteProject(name)
       await refreshProjectsAndDatabases(set, res.current_project)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 
@@ -201,12 +206,12 @@ export const useProjectStore = create<ProjectStore>((set) => ({
   },
 
   importProject: async (file: File) => {
-    set({ isLoading: true })
+    set({ isLoading: true, pendingWrite: 'project import' })
     try {
       const res = await apiImportProject(file)
       await refreshProjectsAndDatabases(set, res.name)
     } finally {
-      set({ isLoading: false })
+      set({ isLoading: false, pendingWrite: null })
     }
   },
 }))

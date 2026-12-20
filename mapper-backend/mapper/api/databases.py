@@ -31,6 +31,8 @@ from mapper.core.bw2_wrapper import (
     rename_project,
     switch_project,
 )
+from starlette.concurrency import run_in_threadpool
+
 from mapper.models.schemas import (
     CreateProjectRequest,
     DatabaseResponse,
@@ -116,8 +118,6 @@ def _rehydrate_after_storage_write() -> None:
 
 @router.post("/projects/switch", response_model=ProjectResponse)
 async def post_switch_project(body: SwitchProjectRequest) -> ProjectResponse:
-    from starlette.concurrency import run_in_threadpool
-
     from mapper.core.prospective_writes import resume_search_indexes
 
     try:
@@ -132,7 +132,9 @@ async def post_switch_project(body: SwitchProjectRequest) -> ProjectResponse:
 @router.post("/projects/create", response_model=ProjectResponse)
 async def post_create_project(body: CreateProjectRequest) -> ProjectResponse:
     try:
-        name = create_project(body.name)
+        # Off the event loop, like every project operation: each waits for any
+        # Brightway write in progress (core/brightway_lock.py).
+        name = await run_in_threadpool(create_project, body.name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     # A NEW project gets "life_cycle" written explicitly. Existing projects have
@@ -146,7 +148,7 @@ async def post_create_project(body: CreateProjectRequest) -> ProjectResponse:
 @router.post("/projects/duplicate", response_model=ProjectResponse)
 async def post_duplicate_project(body: DuplicateProjectRequest) -> ProjectResponse:
     try:
-        name = duplicate_project(body.source_name, body.new_name)
+        name = await run_in_threadpool(duplicate_project, body.source_name, body.new_name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     _rehydrate_after_storage_write()
@@ -198,7 +200,7 @@ def _prune_registries(project: str) -> None:
 @router.post("/projects/rename", response_model=ProjectResponse)
 async def post_rename_project(body: RenameProjectRequest) -> ProjectResponse:
     try:
-        name = rename_project(body.name, body.new_name)
+        name = await run_in_threadpool(rename_project, body.name, body.new_name)
     except project_storage.ProjectStorageCollision as e:
         raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
@@ -223,7 +225,7 @@ async def delete_project_endpoint(name: str) -> DeleteProjectResponse:
         survivors = []
 
     try:
-        current = delete_project(name)
+        current = await run_in_threadpool(delete_project, name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -281,7 +283,7 @@ async def post_export_project(body: ExportProjectRequest) -> Response:
 async def post_import_project(file: UploadFile = File(...)) -> ProjectResponse:
     data = await file.read()
     try:
-        name = import_project(data)
+        name = await run_in_threadpool(import_project, data)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     _rehydrate_after_storage_write()
@@ -291,7 +293,8 @@ async def post_import_project(file: UploadFile = File(...)) -> ProjectResponse:
     # the ecoinvent-import hook tries again once flows exist.
     from mapper.api.authored import reconcile_current_project
 
-    reconcile_current_project()
+    # Writes authored databases to Brightway: off the event loop too.
+    await run_in_threadpool(reconcile_current_project)
     return ProjectResponse(name=name, is_current=True)
 
 
@@ -353,8 +356,6 @@ async def delete_database_endpoint(name: str) -> dict:
                        "which also removes its definition.",
             "database": name,
         })
-    from starlette.concurrency import run_in_threadpool
-
     try:
         # Off the event loop: the delete waits for any Brightway write in progress.
         await run_in_threadpool(database_admin.delete_database, name)

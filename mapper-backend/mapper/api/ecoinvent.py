@@ -215,7 +215,16 @@ def _reconcile_biosphere(task: Task, audit: BiosphereAudit, xml_path: Path | Non
         )
 
 
-@holds_brightway_write("ecoinvent import")
+def _report_lock_wait(args: tuple, holder: dict | None) -> None:
+    """Show on the import's task that it waits for another Brightway write."""
+    from mapper.core.brightway_lock import describe
+
+    task = args[0]
+    task.update(task.step, task.progress,
+                f"Waiting for {describe(holder)} to finish. This will continue automatically.")
+
+
+@holds_brightway_write("ecoinvent import", on_wait=_report_lock_wait)
 def _import_worker(task: Task, username: str, password: str, version: str, system_model: str,
                    replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     import bw2data
@@ -367,7 +376,7 @@ async def browse_folder(body: BrowseFolderRequest) -> BrowseFolderResponse:
     return BrowseFolderResponse(valid=True, spold_count=count, path=str(path), message="ok")
 
 
-@holds_brightway_write("ecoinvent import")
+@holds_brightway_write("ecoinvent import", on_wait=_report_lock_wait)
 def _import_local_worker(task: Task, db_name: str, dirpath: str,
                          replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     """Import ecospold2 activities from a local folder.

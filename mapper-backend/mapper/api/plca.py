@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -30,6 +31,7 @@ from mapper.core.premise_engine import (
     AVAILABLE_YEARS,
     PREMISE_KEY_FILE,
     SSPS_BY_IAM,
+    STAGE_DONE,
     PremiseKeyMissingError,
     ProspectiveDBGenerator,
     check_ecoinvent_version,
@@ -139,6 +141,32 @@ class _TaskState:
         self.fallback_warning: str | None = None
         self.effective_mode: str | None = None
         self.cancelled: bool = False
+        #: One entry per stage, in order: [label, start, end or None]
+        #: (time.monotonic()). Sent as ``stages`` on every progress frame.
+        self._stages: list[list] = []
+
+    def enter_stage(self, label: str) -> None:
+        now = time.monotonic()
+        if self._stages and self._stages[-1][0] == label:
+            return
+        if self._stages and self._stages[-1][2] is None:
+            self._stages[-1][2] = now
+        self._stages.append([label, now, None])
+
+    def finish_stages(self) -> None:
+        if self._stages and self._stages[-1][2] is None:
+            self._stages[-1][2] = time.monotonic()
+
+    def stages(self) -> list[dict]:
+        """``[{label, seconds, done}]``: elapsed seconds per stage, the running one so far."""
+        now = time.monotonic()
+        return [
+            {"label": label, "seconds": round((end or now) - start, 1), "done": end is not None}
+            for label, start, end in self._stages
+        ]
+
+    def progress_frame(self) -> dict[str, Any]:
+        return {"type": "progress", "stage": self.stage, "pct": self.pct, "stages": self.stages()}
 
 
 _TASKS: dict[str, _TaskState] = {}
@@ -356,9 +384,10 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
             raise CancelledOperation(task_id)
         task.stage = stage
         task.pct = pct
-        loop.call_soon_threadsafe(
-            _notify_all, task, {"type": "progress", "stage": stage, "pct": pct}
-        )
+        task.enter_stage(stage)
+        if stage == STAGE_DONE:
+            task.finish_stages()
+        loop.call_soon_threadsafe(_notify_all, task, task.progress_frame())
 
     generator._cb = on_progress  # inject thread-safe callback
 
@@ -422,6 +451,7 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
 
             build_search_indexes_in_background(project, list(result.names))
         except CancelledOperation:
+            task.finish_stages()
             # Cancellation skips the registry write — incomplete prospective
             # databases must not appear in the UI. The bw2 db itself may
             # have been partially committed by premise; a follow-up cleanup
@@ -443,6 +473,7 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
                 task_id, body.base_db, body.iam, body.ssp, sorted_years, body.mode,
             )
             message = f"{type(exc).__name__}: {exc}"
+            task.finish_stages()
             task.error = message
             task.done = True
             loop.call_soon_threadsafe(
@@ -491,7 +522,7 @@ async def ws_progress(websocket: WebSocket, task_id: str) -> None:
     task.subscribers.append(queue)
 
     # Send current snapshot immediately.
-    await websocket.send_json({"type": "progress", "stage": task.stage, "pct": task.pct})
+    await websocket.send_json(task.progress_frame())
     if task.done:
         if task.cancelled:
             await websocket.send_json({"type": "cancelled", "task_id": task_id})

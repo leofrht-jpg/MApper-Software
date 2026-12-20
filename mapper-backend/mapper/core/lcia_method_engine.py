@@ -44,6 +44,8 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 import bw2data
+
+from mapper.core.brightway_lock import brightway_write, holds_brightway_write
 import platformdirs
 
 from mapper.core import lcia_ef_install
@@ -292,36 +294,37 @@ def install_bw2package(
 
     # Import via bw2io's BW2Package. The package registers methods directly.
     _emit(on_progress, "importing into Brightway2 project", 0.85)
-    before = _snapshot_method_tuples()
-    try:
-        from bw2io import BW2Package  # type: ignore
-        BW2Package.import_file(str(file_path))
-    except Exception as exc:
-        raise InstallError(f"bw2 import failed: {exc}") from exc
-    after = _snapshot_method_tuples()
+    with brightway_write("LCIA method install"):
+        before = _snapshot_method_tuples()
+        try:
+            from bw2io import BW2Package  # type: ignore
+            BW2Package.import_file(str(file_path))
+        except Exception as exc:
+            raise InstallError(f"bw2 import failed: {exc}") from exc
+        after = _snapshot_method_tuples()
 
-    new_tuples = sorted(after - before)
-    if not new_tuples:
-        # Already-registered case: no new tuples appeared. This means the
-        # package matches something already in the project, but we still
-        # want to record what *belongs* to this id. Claim every tuple whose
-        # first segment matches the package name heuristic.
-        claim_prefix = entry.get("claim_prefix", "")
-        if claim_prefix:
-            new_tuples = sorted(t for t in after if t and t[0].startswith(claim_prefix))
+        new_tuples = sorted(after - before)
         if not new_tuples:
-            raise InstallError(
-                "Import completed but no new LCIA methods were registered. "
-                "The package may already be installed."
-            )
+            # Already-registered case: no new tuples appeared. This means the
+            # package matches something already in the project, but we still
+            # want to record what *belongs* to this id. Claim every tuple whose
+            # first segment matches the package name heuristic.
+            claim_prefix = entry.get("claim_prefix", "")
+            if claim_prefix:
+                new_tuples = sorted(t for t in after if t and t[0].startswith(claim_prefix))
+            if not new_tuples:
+                raise InstallError(
+                    "Import completed but no new LCIA methods were registered. "
+                    "The package may already be installed."
+                )
 
-    _write_manifest(entry["id"], {
-        "method_id": entry["id"],
-        "installer": "bw2package",
-        "ecoinvent_version": version,
-        "file_path": str(file_path),
-        "method_tuples": [list(t) for t in new_tuples],
-    })
+        _write_manifest(entry["id"], {
+            "method_id": entry["id"],
+            "installer": "bw2package",
+            "ecoinvent_version": version,
+            "file_path": str(file_path),
+            "method_tuples": [list(t) for t in new_tuples],
+        })
     _emit(on_progress, "done", 1.0)
     return InstallResult(method_id=entry["id"], method_tuples=new_tuples)
 
@@ -370,28 +373,29 @@ def install_pip(
     except Exception as exc:
         raise InstallError(f"Could not import {module_name}.{func_name}: {exc}") from exc
 
-    before = _snapshot_method_tuples()
-    kwargs = dict(entry.get("pip_entry_kwargs") or {})
-    try:
-        func(**kwargs)
-    except Exception as exc:
-        raise InstallError(f"{module_name}.{func_name} failed: {exc}") from exc
-    after = _snapshot_method_tuples()
+    with brightway_write("LCIA method install"):
+        before = _snapshot_method_tuples()
+        kwargs = dict(entry.get("pip_entry_kwargs") or {})
+        try:
+            func(**kwargs)
+        except Exception as exc:
+            raise InstallError(f"{module_name}.{func_name} failed: {exc}") from exc
+        after = _snapshot_method_tuples()
 
-    new_tuples = sorted(after - before)
-    if not new_tuples:
-        raise InstallError(
-            "Entry function ran but registered no methods. "
-            "The method may already be installed, or the biosphere version "
-            "is incompatible."
-        )
+        new_tuples = sorted(after - before)
+        if not new_tuples:
+            raise InstallError(
+                "Entry function ran but registered no methods. "
+                "The method may already be installed, or the biosphere version "
+                "is incompatible."
+            )
 
-    _write_manifest(entry["id"], {
-        "method_id": entry["id"],
-        "installer": "pip",
-        "pip_spec": spec,
-        "method_tuples": [list(t) for t in new_tuples],
-    })
+        _write_manifest(entry["id"], {
+            "method_id": entry["id"],
+            "installer": "pip",
+            "pip_spec": spec,
+            "method_tuples": [list(t) for t in new_tuples],
+        })
     _emit(on_progress, "done", 1.0)
     return InstallResult(method_id=entry["id"], method_tuples=new_tuples)
 
@@ -515,42 +519,44 @@ def install_excel(
         importer.drop_unlinked(verbose=False)  # bw2io refuses to write a method with unlinked factors
 
     _emit(on_progress, "writing methods", 0.85)
-    before = _snapshot_method_tuples()
-    try:
-        importer.write_methods()
-    except Exception as exc:
-        raise InstallError(f"Failed to write methods to project: {exc}") from exc
-    after = _snapshot_method_tuples()
-    new_tuples = sorted(after - before)
+    with brightway_write("LCIA method install"):
+        before = _snapshot_method_tuples()
+        try:
+            importer.write_methods()
+        except Exception as exc:
+            raise InstallError(f"Failed to write methods to project: {exc}") from exc
+        after = _snapshot_method_tuples()
+        new_tuples = sorted(after - before)
 
-    if not new_tuples:
-        raise InstallError("No methods were registered. The workbook may be empty.")
+        if not new_tuples:
+            raise InstallError("No methods were registered. The workbook may be empty.")
 
-    # Persist the file in the cache so re-install works.
-    method_id = f"custom_{_hash(str(method_name_tuple))}"
-    cache_dir = CACHE_ROOT / method_id
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cached = cache_dir / file_path.name
-    if file_path.resolve() != cached.resolve():
-        shutil.copy2(file_path, cached)
-    # Per project, like the bundled families: the manifest lives in the user's data
-    # dir, so a flat tuple list made the same name in ANOTHER project removable here.
-    manifest = _read_manifest(method_id) or {}
-    projects = dict(manifest.get("projects") or {})
-    projects[str(bw2data.projects.current)] = {"method_tuples": [list(t) for t in new_tuples]}
-    _write_manifest(method_id, {
-        "method_id": method_id,
-        "installer": "excel",
-        "name": list(method_name_tuple),
-        "description": description,
-        "unit": unit,
-        "file_path": str(cached),
-        "projects": projects,
-    })
+        # Persist the file in the cache so re-install works.
+        method_id = f"custom_{_hash(str(method_name_tuple))}"
+        cache_dir = CACHE_ROOT / method_id
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cached = cache_dir / file_path.name
+        if file_path.resolve() != cached.resolve():
+            shutil.copy2(file_path, cached)
+        # Per project, like the bundled families: the manifest lives in the user's data
+        # dir, so a flat tuple list made the same name in ANOTHER project removable here.
+        manifest = _read_manifest(method_id) or {}
+        projects = dict(manifest.get("projects") or {})
+        projects[str(bw2data.projects.current)] = {"method_tuples": [list(t) for t in new_tuples]}
+        _write_manifest(method_id, {
+            "method_id": method_id,
+            "installer": "excel",
+            "name": list(method_name_tuple),
+            "description": description,
+            "unit": unit,
+            "file_path": str(cached),
+            "projects": projects,
+        })
     _emit(on_progress, "done", 1.0)
     return InstallResult(method_id=method_id, method_tuples=new_tuples, warnings=warnings)
 
 
+@holds_brightway_write("LCIA method install")
 def install_bundled_ef(entry: dict, on_progress: ProgressCallback | None = None) -> InstallResult:
     """Install the families of a ``bundled_ef`` entry from bw2io's own data."""
     families = _entry_families(entry)
@@ -608,6 +614,7 @@ def tuples_found_by_tag(method_id: str) -> list[tuple]:
     return []
 
 
+@holds_brightway_write("LCIA method install")
 def uninstall(method_id: str, by_tag: bool = False) -> int:
     """Remove all bw2 method tuples claimed by *method_id*. Returns the count.
 

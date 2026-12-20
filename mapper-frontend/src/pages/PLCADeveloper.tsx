@@ -23,6 +23,9 @@ import type { PLCABaseVersion, ProspectiveDB } from '../api/client'
 import { usePLCAStore } from '../stores/plcaStore'
 import { useProjectStore } from '../stores/projectStore'
 import { useCancellableTask } from '../hooks/useCancellableTask'
+import { useSearchIndexStatus } from '../hooks/useSearchIndexStatus'
+import { BrightwayWaitNote } from '../components/ui/BrightwayWaitNote'
+import { GenerationStages } from '../components/plca/GenerationStages'
 
 export function PLCADeveloper() {
   const { databases: projectDbs } = useProjectStore()
@@ -173,14 +176,26 @@ export function PLCADeveloper() {
     }
   }
 
+  const [deletingName, setDeletingName] = useState<string | null>(null)
   const handleDelete = async (name: string) => {
     if (!await confirmDialog({ title: `Delete prospective database "${name}"?`, destructive: true })) return
+    setDeletingName(name)
     try {
       await deleteDatabase(name)
     } catch (e) {
       notify(`Delete failed: ${e instanceof Error ? e.message : String(e)}`, { tone: 'error' })
+    } finally {
+      setDeletingName(null)
     }
   }
+
+  // After a generation, its databases' search indexes are built in the
+  // background; say so until they are ready.
+  const jobSucceeded = !!activeJob?.done && !activeJob.error && !activeJob.cancelled
+  const indexStatus = useSearchIndexStatus(jobSucceeded)
+  const indexesBuilding = jobSucceeded && !!indexStatus && indexStatus.search_indexes.some(
+    (s) => activeJob!.written.includes(s.database) && (s.state === 'pending' || s.state === 'building'),
+  )
 
   // Group registry by scenario (base_db / iam / ssp).
   const grouped = useMemo(() => {
@@ -355,6 +370,14 @@ export function PLCADeveloper() {
         {activeJob && (
           <JobProgress job={activeJob} onDismiss={clearJob} />
         )}
+        {activeJob && (
+          <GenerationStages stages={activeJob.stages} stagesAt={activeJob.stagesAt} running={!activeJob.done} />
+        )}
+        {indexesBuilding && (
+          <div role="status" data-testid="plca-search-index-note" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+            {SEARCH_INDEX_NOTE}
+          </div>
+        )}
 
         {(submitError || error) && (
           <div style={{ padding: 'var(--space-2) var(--space-3)', backgroundColor: 'var(--danger-muted)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: 'var(--danger)' }}>
@@ -434,7 +457,7 @@ export function PLCADeveloper() {
                           <td style={{ ...tdStyle, fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-secondary)' }}>{d.name}</td>
                           <td style={{ ...tdStyle, color: 'var(--text-tertiary)' }}>{formatDate(d.created_at)}</td>
                           <td style={{ ...tdStyle, textAlign: 'right' }}>
-                            <Button variant="ghost" onClick={() => handleDelete(d.name)} title="Delete">
+                            <Button variant="ghost" onClick={() => handleDelete(d.name)} title="Delete" disabled={deletingName === d.name}>
                               <Trash2 size={14} strokeWidth={1.5} />
                             </Button>
                           </td>
@@ -445,6 +468,7 @@ export function PLCADeveloper() {
                 </table>
               </div>
             ))}
+            <BrightwayWaitNote op={deletingName ? 'database delete' : null} />
           </div>
         )}
       </CollapsibleCard>
@@ -453,6 +477,9 @@ export function PLCADeveloper() {
     </div>
   )
 }
+
+export const SEARCH_INDEX_NOTE =
+  'Search indexes are being built in the background. Search all databases already finds the new activities.'
 
 function LabeledField({ label, children }: { label: string; children: React.ReactNode }) {
   return (

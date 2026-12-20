@@ -12,6 +12,7 @@ import {
   type PLCAMode,
   type PLCAScenarios,
   type PLCAProgressMessage,
+  type PLCAStage,
   type ProspectiveDB,
   connectToPLCATask,
   deletePLCADatabase,
@@ -31,6 +32,9 @@ export interface GenerationJob {
   plannedNames: string[]
   stage: string
   pct: number
+  /** Stages with elapsed seconds, as of `stagesAt` (Date.now()). */
+  stages: PLCAStage[]
+  stagesAt: number
   done: boolean
   error: string | null
   cancelled: boolean
@@ -105,6 +109,8 @@ export const usePLCAStore = create<PLCAStore>((set, get) => {
         plannedNames: res.planned_names,
         stage: 'queued',
         pct: 0,
+        stages: [],
+        stagesAt: Date.now(),
         done: false,
         error: null,
         cancelled: false,
@@ -118,7 +124,15 @@ export const usePLCAStore = create<PLCAStore>((set, get) => {
         const cur = get().activeJob
         if (!cur || cur.taskId !== res.task_id) return
         if (msg.type === 'progress') {
-          set({ activeJob: { ...cur, stage: msg.stage ?? cur.stage, pct: msg.pct ?? cur.pct } })
+          set({
+            activeJob: {
+              ...cur,
+              stage: msg.stage ?? cur.stage,
+              pct: msg.pct ?? cur.pct,
+              stages: msg.stages ?? cur.stages,
+              stagesAt: msg.stages ? Date.now() : cur.stagesAt,
+            },
+          })
         } else if (msg.type === 'done') {
           set({ activeJob: { ...cur, done: true, pct: 1, stage: 'done', written: msg.written ?? [], completedAt: Date.now() } })
           get().fetchDatabases().catch(() => undefined)

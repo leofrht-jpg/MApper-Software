@@ -14,6 +14,7 @@ from mapper.api.biosphere_flows import router as biosphere_flows_router
 from mapper.api.aesa import router as aesa_router
 from mapper.api.bom import router as bom_router
 from mapper.api.databases import router as databases_router
+from mapper.api.brightway_status import router as brightway_status_router
 from mapper.api.demo import router as demo_router
 from mapper.api.ecoinvent import router as ecoinvent_router
 from mapper.api.impact import router as impact_router
@@ -30,6 +31,7 @@ from mapper.api.tasks import router as tasks_router
 
 router = APIRouter()
 router.include_router(databases_router)
+router.include_router(brightway_status_router)
 router.include_router(demo_router)
 router.include_router(activities_router)
 router.include_router(authored_router)

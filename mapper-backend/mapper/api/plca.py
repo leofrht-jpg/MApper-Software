@@ -457,12 +457,22 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
 
 @router.delete("/databases/{name}")
 async def delete_database(name: str) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
+    from mapper.core.brightway_lock import brightway_write
+
     project = get_current_project()
-    if name in bw2data.databases:
-        try:
-            del bw2data.databases[name]
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Failed to delete database: {exc}")
+
+    def _delete() -> None:
+        with brightway_write("database delete"):
+            if name in bw2data.databases:
+                del bw2data.databases[name]
+
+    try:
+        # Off the event loop: the delete waits for any Brightway write in progress.
+        await run_in_threadpool(_delete)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to delete database: {exc}")
     plca_storage.unregister(project, name)
     return {"deleted": True, "name": name}
 

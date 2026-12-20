@@ -606,9 +606,10 @@ def _timed_writes(names: list[str], since: float):
     with one mapper.log line per database: export preparation (from ``since``
     or the end of the previous database's write to the start of this one),
     SQLite write, index rebuild, process, search index, total."""
+    from mapper.core.brightway_lock import brightway_write
     from mapper.core.prospective_writes import lean_writes
 
-    with lean_writes(names) as stages:
+    with brightway_write("pLCA generation"), lean_writes(names) as stages:
         try:
             yield stages
         finally:

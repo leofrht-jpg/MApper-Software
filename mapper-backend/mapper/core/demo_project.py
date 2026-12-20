@@ -41,6 +41,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from typing import Any
+from mapper.core.brightway_lock import holds_brightway_write
 
 logger = logging.getLogger("mapper.demo")
 
@@ -189,6 +190,7 @@ def _find_biosphere_flow(bd: Any, search: str) -> Any:
     return (exact or matches)[0]
 
 
+@holds_brightway_write("demo database write")
 def _write_synthetic_technosphere(bd: Any, report: DemoBuildReport) -> None:
     """Write DEMO_DB_NAME, linking emissions to real biosphere3 flows."""
     if DEMO_DB_NAME in bd.databases:

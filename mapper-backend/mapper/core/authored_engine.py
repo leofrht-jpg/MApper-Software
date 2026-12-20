@@ -784,6 +784,12 @@ class Bw2Backend:
         return self._bd.databases[name].get("mapper_authored_fingerprint")
 
     def write(self, name: str, data: dict, fp: str) -> None:
+        from mapper.core.brightway_lock import brightway_write
+
+        with brightway_write("authored database write"):
+            self._write(name, data, fp)
+
+    def _write(self, name: str, data: dict, fp: str) -> None:
         self._bd.Database(name).write(data)
         meta = self._bd.databases[name]
         meta["mapper_authored"] = True
@@ -791,5 +797,8 @@ class Bw2Backend:
         self._bd.databases.flush()
 
     def delete(self, name: str) -> None:
-        if name in self._bd.databases:
-            del self._bd.databases[name]
+        from mapper.core.brightway_lock import brightway_write
+
+        with brightway_write("authored database delete"):
+            if name in self._bd.databases:
+                del self._bd.databases[name]

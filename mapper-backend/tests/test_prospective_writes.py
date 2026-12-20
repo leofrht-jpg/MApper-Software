@@ -43,6 +43,9 @@ def project():
         projects.set_current(f"pytest-pwrite-{uuid.uuid4().hex[:8]}")
         yield projects
     finally:
+        # No index thread may hold files in the temp folder when it goes
+        # (Windows refuses to remove an open file).
+        assert pw.wait_until_idle(timeout=60), "background search index still running"
         projects._restore_orig_directory()
         projects.set_current(original, update=False)
 
@@ -195,10 +198,10 @@ def test_the_build_runs_in_the_background_after_done(project):
 
     with pw.lean_writes(["prospective"]):
         bw2data.Database("prospective").write(_data("prospective"))
-    t = pw.build_search_indexes_in_background(bw2data.projects.current, ["prospective"])
-    t.join(timeout=60)
-    assert not t.is_alive() and t.daemon
+    pw.build_search_indexes_in_background(bw2data.projects.current, ["prospective"])
+    assert pw.wait_until_idle(timeout=60)
     assert pw.is_searchable("prospective")
+    assert not bw2data.databases["prospective"].get(pw.PENDING_KEY)
 
 
 def test_a_project_switch_stops_the_build_and_leaves_it_unsearchable(project):
@@ -240,9 +243,13 @@ def test_the_search_route_finds_it_too(project):
 
 # ── forwarding premise's output ─────────────────────────────────────────────────
 
-def test_log_lines_forward_full_lines_and_throttle_progress_bars():
+def test_log_lines_forward_full_lines_and_throttle_progress_bars(monkeypatch):
+    # A freshly booted CI runner: the monotonic clock is still near 0.
+    monkeypatch.setattr(pw.time, "monotonic", lambda: 5.0)
     got = []
     s = pw.LogLines(got.append, original=None, bar_interval=3600)
+    # The first bar update is always logged, whatever the machine's uptime
+    # (time.monotonic() starts near 0 on a freshly booted CI runner).
     s.write("- Extracting source database\nWriting activities 10%\rWriting activities 50%\r")
     s.write("Writing activities 100%\n")
     assert got[0] == "- Extracting source database"
@@ -254,7 +261,10 @@ def test_log_lines_have_a_fileno_even_without_a_console():
     import os
 
     s = pw.LogLines(lambda line: None, original=None)
-    assert os.isatty(s.fileno()) is False  # pyprind's call; must not raise
+    fd = s.fileno()
+    os.fstat(fd)  # a real, open descriptor
+    os.isatty(fd)  # pyprind's call; must not raise. (os.devnull is a tty on Windows.)
+    os.write(fd, b"x")  # and writable
     s.close_devnull()
     s2 = pw.LogLines(lambda line: None, original=io.StringIO())  # no real fd
     assert isinstance(s2.fileno(), int)
@@ -273,7 +283,10 @@ def test_a_generation_logs_every_stage_and_forwards_premise_output(project, monk
 
     ndb = MagicMock(name="NewDatabase")
 
+    from mapper.core import brightway_lock
+
     def write_db_to_brightway(name):
+        assert brightway_lock.held_by_me(), "premise writes without the Brightway lock"
         print("Write new database(s) to Brightway.")
         for n in name:
             bw2data.Database(n).write(_data(n))
@@ -318,3 +331,214 @@ def test_the_premise_arguments_and_names_are_unchanged(monkeypatch):
     ndb.update.assert_called_once_with()
     ndb.write_db_to_brightway.assert_called_once_with(name=["ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2025"])
     assert result.names == ["ecoinvent-3.10-cutoff_premise_remind_ssp2-npi_2025"]
+
+
+# ── the background build and other Brightway writes ─────────────────────────────
+
+def _lean(name: str = "prospective", n: int = N) -> None:
+    import bw2data
+
+    with pw.lean_writes([name]):
+        bw2data.Database(name).write(_data(name, n))
+
+
+def _wait(cond, timeout: float = 30.0) -> bool:
+    import threading
+
+    ev = threading.Event()
+    for _ in range(int(timeout * 100)):
+        if cond():
+            return True
+        ev.wait(0.01)  # a bounded wait on a condition, not a fixed sleep
+    return cond()
+
+
+def test_the_index_build_yields_to_a_brightway_write_and_never_overlaps_it(project, monkeypatch):
+    import threading
+
+    import bw2data
+
+    from mapper.core import brightway_lock
+
+    _lean()
+    monkeypatch.setattr(pw, "CHECK_EVERY", 1)
+    in_write = threading.Event()
+    writer_done = threading.Event()
+    overlaps = []
+
+    docs_at_write = []
+
+    def writer():
+        with brightway_lock.brightway_write("test write"):
+            in_write.set()
+            docs_at_write.append(len(seen))
+            bw2data.Database("other").write(_data("other", 5))
+            in_write.clear()
+        writer_done.set()
+
+    started = []
+
+    seen = []
+
+    def after_doc(name, i):
+        seen.append(i)
+        if in_write.is_set():
+            overlaps.append(i)
+        if i == 0 and not started:
+            started.append(threading.Thread(target=writer, daemon=True))
+            started[0].start()
+            assert _wait(brightway_lock.writer_waiting), "the writer never asked for the lock"
+    monkeypatch.setattr(pw, "_after_document", after_doc)
+
+    pw.build_search_indexes_in_background(bw2data.projects.current, ["prospective"])
+    assert writer_done.wait(timeout=60), "the write waited for the whole index build"
+    assert pw.wait_until_idle(timeout=60)
+    assert overlaps == [], "the index build ran while another write held the lock"
+    assert docs_at_write and docs_at_write[0] < N, "the write waited for the whole index build"
+    assert pw.is_searchable("prospective")
+    assert len(bw2data.Database("prospective").search("steel", limit=500)) == N
+    assert len(bw2data.Database("other")) == 5
+
+
+def test_every_brightway_writer_takes_the_lock():
+    from mapper.api import ecoinvent
+    from mapper.core import bw2_wrapper, database_admin, demo_project
+
+    for fn in [bw2_wrapper.switch_project, bw2_wrapper.create_project, bw2_wrapper.duplicate_project,
+               bw2_wrapper.rename_project, bw2_wrapper.delete_project, bw2_wrapper.import_project,
+               database_admin.delete_database, ecoinvent._import_worker, ecoinvent._import_local_worker,
+               demo_project._write_synthetic_technosphere]:
+        assert getattr(fn, "__holds_brightway_write__", None), f"{fn.__qualname__} writes without the lock"
+
+
+def test_authored_writes_take_the_lock():
+    from mapper.core import authored_engine, brightway_lock
+
+    seen = []
+    bd = MagicMock()
+    bd.Database.return_value.write.side_effect = lambda data: seen.append(brightway_lock.held_by_me())
+    bd.databases = MagicMock()
+    bd.databases.__contains__.side_effect = lambda n: seen.append(brightway_lock.held_by_me()) or True
+    backend = authored_engine.Bw2Backend.__new__(authored_engine.Bw2Backend)
+    backend._bd = bd
+    backend.write("auth", {}, "fp")
+    backend.delete("auth")
+    assert seen and all(seen)
+
+
+def test_a_build_that_fails_halfway_stays_unsearchable_and_is_retried(project, monkeypatch):
+    import bw2data
+
+    from mapper.core.bw2_wrapper import search_all_activities
+
+    _lean()
+
+    def boom(name, i):
+        if i == 40:
+            raise OSError("disk full")
+    monkeypatch.setattr(pw, "_after_document", boom)
+    assert pw.build_search_indexes(bw2data.projects.current, ["prospective"]) == []
+    assert not pw.is_searchable("prospective")
+    assert pw.pending_search_indexes() == ["prospective"]
+    # Search keeps scanning it.
+    assert any(h["name"] == "steel making prospective 99"
+               for h in search_all_activities("steel making prospective 99", limit=50))
+
+    monkeypatch.setattr(pw, "_after_document", None)
+    assert pw.resume_search_indexes() == ["prospective"]
+    assert pw.wait_until_idle(timeout=60)
+    assert pw.is_searchable("prospective") and pw.pending_search_indexes() == []
+    assert len(bw2data.Database("prospective").search("steel", limit=500)) == N
+
+
+def test_an_index_left_half_built_by_a_quit_is_never_treated_as_complete(project):
+    import bw2data
+    from bw2data.search import IndexManager
+
+    _lean()
+    # What a quit mid-build leaves: some documents in the folder, uncommitted
+    # or committed, and the database still marked pending.
+    im = IndexManager(bw2data.Database("prospective").filename)
+    ix = pw._fresh_index(bw2data.Database("prospective").filename)
+    w = ix.writer()
+    for ds in list(bw2data.Database("prospective"))[:10]:
+        w.add_document(**im._format_dataset(ds))
+    w.commit()
+    ix.close()
+
+    assert not pw.is_searchable("prospective")
+    assert pw.pending_search_indexes() == ["prospective"]
+    # The next start finds it and rebuilds from an empty index.
+    assert pw.resume_search_indexes() == ["prospective"]
+    assert pw.wait_until_idle(timeout=60)
+    assert pw.is_searchable("prospective")
+    assert len(bw2data.Database("prospective").search("steel", limit=500)) == N
+
+
+def test_the_startup_resumes_unfinished_indexes(project):
+    import bw2data
+    from fastapi.testclient import TestClient
+
+    from mapper.main import app
+
+    _lean()
+    with TestClient(app):
+        assert pw.wait_until_idle(timeout=60)
+    assert pw.is_searchable("prospective")
+
+
+def test_a_database_deleted_while_its_index_builds_stops_the_build_cleanly(project, monkeypatch):
+    import threading
+
+    import bw2data
+    from bw2data.backends.peewee import ActivityDataset
+
+    from mapper.core import brightway_lock, database_admin
+
+    _lean()
+    path = pw._index_path(bw2data.Database("prospective").filename)
+    monkeypatch.setattr(pw, "CHECK_EVERY", 1)
+    errors = []
+    deleted = threading.Event()
+
+    def delete():
+        try:
+            database_admin.delete_database("prospective")
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+        deleted.set()
+
+    docs = []
+
+    def after_doc(name, i):
+        docs.append(i)
+        if i == 0:
+            threading.Thread(target=delete, daemon=True).start()
+            assert _wait(brightway_lock.writer_waiting), "the delete never asked for the lock"
+    monkeypatch.setattr(pw, "_after_document", after_doc)
+
+    pw.build_search_indexes_in_background(bw2data.projects.current, ["prospective"])
+    assert deleted.wait(timeout=60) and pw.wait_until_idle(timeout=60)
+    assert errors == []
+    assert "prospective" not in bw2data.databases
+    assert ActivityDataset.select().where(ActivityDataset.database == "prospective").count() == 0
+    assert not path.exists(), "the index folder of a deleted database was left behind"
+    assert len(docs) < N, "the build did not stop"
+
+
+def test_deleting_a_database_not_indexed_yet_runs_bw2datas_delete_to_the_end(project):
+    """A database written without its search index deletes completely: rows,
+    index folder and the parameter cleanup that bw2data runs after the folder."""
+    import bw2data
+
+    from mapper.core import database_admin
+
+    from bw2data.parameters import DatabaseParameter, parameters
+
+    _lean()
+    parameters.new_database_parameters([{"name": "p_prospective", "amount": 1}], "prospective")
+    path = pw._index_path(bw2data.Database("prospective").filename)
+    database_admin.delete_database("prospective")
+    assert "prospective" not in bw2data.databases and not path.exists()
+    # The step after the folder removal ran too.
+    assert DatabaseParameter.select().where(DatabaseParameter.database == "prospective").count() == 0

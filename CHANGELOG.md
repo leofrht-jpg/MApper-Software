@@ -17,6 +17,11 @@ at 0.3.1 and is kept from here on.
 - Generating prospective databases in pLCA Developer is faster, and the time saved grows with the number of databases already in the project. Each year's database used to be written with two slow steps: a rebuild of the lookup indexes of the project's database file, covering every database in the project, and a text search index of the new database. The first is no longer done for each year, and the text search index is now built in the background after generation reports done; until it is ready, searching all databases still finds the new activities. The databases themselves are unchanged.
 - pLCA Developer writes the time of each generation stage to the log file (setup, transformation, and for each year: export preparation, database write and processing), so a slow run can be diagnosed from the log.
 
+### Fixed
+
+- Two changes to the same project's databases no longer run at the same time. Generating prospective databases, importing ecoinvent, deleting a database, writing an authored database, and switching, copying, renaming, importing or deleting a project now wait for one another, which avoids "database is locked" errors on Windows. The background search index pauses for any of them and continues afterwards.
+- A search index cut short (MApper closed, or an error) is never treated as complete: searching all databases keeps finding the activities, and the index is built again when MApper starts or the project is opened.
+
 ## [0.5.4] — 2026-12-19
 
 ### Changed

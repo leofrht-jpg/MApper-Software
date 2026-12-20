@@ -129,6 +129,7 @@ def _install() -> None:
             # Not searchable yet: search falls back to a linear scan until the
             # background build marks it searchable.
             databases[self.name]["searchable"] = False
+            databases[self.name][PENDING_KEY] = True
             databases.flush()
             st.search_index_skipped = True
 
@@ -201,6 +202,100 @@ def is_searchable(name: str) -> bool:
     return databases.get(name, {}).get("searchable", True) is not False
 
 
+#: Set on a database whose search index MApper still has to build. Cleared only
+#: when a full index is committed, so a build cut short (app quit, error) is
+#: found again by :func:`resume_search_indexes`.
+PENDING_KEY = "mapper_search_index_pending"
+
+
+def _index_path(filename: str) -> Path:
+    from bw2data.search import IndexManager
+
+    return Path(IndexManager(filename).path)
+
+
+def _fresh_index(filename: str):
+    """Remove any index folder of ``filename`` and create an empty index; return it."""
+    import shutil
+
+    from bw2data.search.schema import bw2_schema
+    from whoosh import index
+
+    path = _index_path(filename)
+    shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(parents=True, exist_ok=True)
+    return index.create_in(str(path), bw2_schema)
+
+
+#: Check for a waiting writer, a deleted database or a project switch every
+#: this many activities while indexing.
+CHECK_EVERY = 500
+#: Test hook: called after each document is added (default: nothing).
+_after_document: Callable[[str, int], None] | None = None
+
+
+def _index_one(project: str, name: str, current: Callable[[], str]) -> str:
+    """Build one database's Whoosh index under the Brightway lock.
+
+    Returns "done", "already", "yielded" (a writer asked for the lock; retry),
+    "gone" (the database no longer exists), "switched" (another project is
+    current) or "failed". The database is marked searchable only after a full,
+    committed index; any other outcome leaves it unsearchable, so search keeps
+    scanning it and a later request builds it again.
+    """
+    import bw2data
+    from bw2data.search import IndexManager
+
+    from mapper.core.brightway_lock import background_hold, writer_waiting
+
+    with background_hold():
+        if current() != project:
+            return "switched"
+        if name not in bw2data.databases:
+            return "gone"
+        if is_searchable(name) and not bw2data.databases[name].get(PENDING_KEY):
+            return "already"
+        db = bw2data.Database(name)
+        im = IndexManager(db.filename)
+        ix = _fresh_index(db.filename)  # never builds on top of a half-built index
+        writer = ix.writer()
+        outcome = None
+        try:
+            for i, ds in enumerate(db):
+                writer.add_document(**im._format_dataset(ds))
+                if _after_document is not None:
+                    _after_document(name, i)
+                if (i + 1) % CHECK_EVERY == 0:
+                    if current() != project:
+                        outcome = "switched"
+                    elif name not in bw2data.databases:
+                        outcome = "gone"
+                    elif writer_waiting():
+                        outcome = "yielded"
+                    if outcome:
+                        break
+            if outcome is None and (current() != project or name not in bw2data.databases):
+                outcome = "switched" if current() != project else "gone"
+        except Exception:
+            writer.cancel()
+            ix.close()
+            if name not in bw2data.databases:
+                return "gone"
+            logger.exception("pLCA: search index of %s failed; search scans it instead", name)
+            return "failed"
+        if outcome is not None:
+            writer.cancel()
+            ix.close()
+            return outcome
+        writer.commit()
+        ix.close()
+        meta = bw2data.databases[name]
+        meta["searchable"] = True
+        meta.pop(PENDING_KEY, None)
+        bw2data.databases.flush()
+        return "done"
+
+
 def build_search_indexes(
     project: str,
     names: Iterable[str],
@@ -208,51 +303,98 @@ def build_search_indexes(
 ) -> list[str]:
     """Build the Whoosh index of each named database, in order; return those done.
 
-    A database is marked searchable only after its index is complete, and only
-    while ``project`` is still the current Brightway project: a switch stops
-    the build (the database stays unsearchable and search keeps scanning).
+    Yields to any Brightway writer (core/brightway_lock) and retries afterwards.
+    Stops at a project switch; skips a database that was deleted.
     """
     import bw2data
-    from bw2data.search import IndexManager
+
+    from mapper.core.brightway_lock import wait_until_no_writer_waits
 
     current = current_project or (lambda: bw2data.projects.current)
     done = []
     for name in names:
-        if current() != project:
+        while True:
+            t0 = time.perf_counter()
+            outcome = _index_one(project, name, current)
+            if outcome != "yielded":
+                break
+            logger.info("pLCA: search index of %s paused for a database write; will retry", name)
+            wait_until_no_writer_waits()
+        if outcome == "done":
+            done.append(name)
+            logger.info("pLCA: search index of %s built in %.1f s (background)", name, time.perf_counter() - t0)
+        elif outcome == "switched":
             logger.info("pLCA: project switched; search index of %s not built", name)
             break
-        if name not in bw2data.databases or is_searchable(name):
-            continue
-        t0 = time.perf_counter()
-        try:
-            db = bw2data.Database(name)
-            IndexManager(db.filename).delete_database()
-            IndexManager(db.filename).add_datasets(db)
-        except Exception:
-            logger.exception("pLCA: search index of %s failed; search scans it instead", name)
-            continue
-        if current() != project:
-            logger.info("pLCA: project switched while indexing %s; left unsearchable", name)
-            break
-        bw2data.databases[name]["searchable"] = True
-        bw2data.databases.flush()
-        done.append(name)
-        logger.info("pLCA: search index of %s built in %.1f s (background)", name, time.perf_counter() - t0)
+        elif outcome == "gone":
+            logger.info("pLCA: %s was deleted; its search index was not built", name)
     return done
 
 
-def build_search_indexes_in_background(project: str, names: list[str]) -> threading.Thread:
-    """Start :func:`build_search_indexes` in a daemon thread; returns the thread."""
+# ── one background worker, one queue ────────────────────────────────────────
+_QUEUE: list[tuple[str, str]] = []
+_QLOCK = threading.Lock()
+_IDLE = threading.Event()
+_IDLE.set()
+_WORKER: threading.Thread | None = None
 
-    def run() -> None:
+
+def _worker() -> None:
+    global _WORKER
+    while True:
+        with _QLOCK:
+            if not _QUEUE:
+                _WORKER = None
+                _IDLE.set()
+                return
+            project, name = _QUEUE.pop(0)
         try:
-            build_search_indexes(project, names)
+            build_search_indexes(project, [name])
         except Exception:
             logger.exception("pLCA: background search index build failed")
 
-    t = threading.Thread(target=run, name="plca-search-index", daemon=True)
-    t.start()
-    return t
+
+def build_search_indexes_in_background(project: str, names: Iterable[str]) -> None:
+    """Queue the databases for indexing by the single background worker."""
+    global _WORKER
+    with _QLOCK:
+        for name in names:
+            if (project, name) not in _QUEUE:
+                _QUEUE.append((project, name))
+        if _QUEUE:
+            _IDLE.clear()
+        if _WORKER is None and _QUEUE:
+            _WORKER = threading.Thread(target=_worker, name="plca-search-index", daemon=True)
+            _WORKER.start()
+
+
+def pending_search_indexes() -> list[str]:
+    """Databases of the current project whose search index MApper has not finished."""
+    import bw2data
+
+    return sorted(n for n, meta in bw2data.databases.items() if meta.get(PENDING_KEY))
+
+
+def resume_search_indexes() -> list[str]:
+    """Queue every unfinished search index of the current project (at startup and
+    after a project switch). Returns the names queued."""
+    import bw2data
+
+    try:
+        project = bw2data.projects.current
+        names = pending_search_indexes()
+    except Exception:
+        logger.exception("pLCA: could not list unfinished search indexes")
+        return []
+    if names:
+        logger.info("pLCA: resuming the search index of %s", ", ".join(names))
+        build_search_indexes_in_background(project, names)
+    return names
+
+
+def wait_until_idle(timeout: float | None = None) -> bool:
+    """True once the background worker has nothing left to do."""
+    return _IDLE.wait(timeout)
 
 
 class LogLines(io.TextIOBase):
@@ -271,7 +413,7 @@ class LogLines(io.TextIOBase):
         self._original = original
         self._bar_interval = bar_interval
         self._buf = ""
-        self._last_bar = 0.0
+        self._last_bar: float | None = None
         self._devnull = None
 
     def writable(self) -> bool:
@@ -291,7 +433,7 @@ class LogLines(io.TextIOBase):
             else:
                 line, self._buf = self._buf[:cr], self._buf[cr + 1:]
                 now = time.monotonic()
-                if line.strip() and now - self._last_bar >= self._bar_interval:
+                if line.strip() and (self._last_bar is None or now - self._last_bar >= self._bar_interval):
                     self._last_bar = now
                     self._log(line.strip())
         return len(s)

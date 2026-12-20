@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from mapper.core.compute_metrics import ComputeMetrics
 from mapper.models.authored_schemas import AuthoredUncertainty, CoverageGap
+from mapper.models.link_schemas import LinkTranslationSummary
 
 
 # ── Ecoinvent link ────────────────────────────────────────────────────────────
@@ -690,6 +691,9 @@ class ImpactAssessmentMeta(BaseModel):
     # Non-fatal warnings collected during setup (e.g. dependent-subsystem
     # archetypes that had no cohort mapping and were excluded from the run).
     warnings: list[str] = Field(default_factory=list)
+    #: How the links to the base were found in each prospective database (per anchor year), over the primary system and its subsystems
+    #: (core/prospective_links.py). Empty when no prospective database is used.
+    link_translation: list[LinkTranslationSummary] = Field(default_factory=list)
 
 
 class ImpactAssessmentResult(BaseModel):

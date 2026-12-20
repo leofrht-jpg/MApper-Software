@@ -44,6 +44,7 @@ import { StackedTotalTooltip } from '../charts/StackedTotalTooltip'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { LinkTranslationNote } from './LinkTranslationNote'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
 import { methodShort } from '../../utils/exportName'
@@ -1278,6 +1279,15 @@ function ProjectedImpactPanelImpl() {
           </ul>
         </div>
       )}
+
+      {/* Links not found in the prospective databases (one summary per
+          database, over every LCI scenario run). */}
+      <LinkTranslationNote
+        summaries={projectedMultiResult
+          ? projectedMultiResult.scenarios.flatMap((sc) => sc.result.meta.link_translation ?? [])
+          : projectedResult?.meta.link_translation}
+        testId="projected-links"
+      />
 
       {/* Multi-LCI summary card: per-scenario headline list (total + peak per
           scenario at a glance). The time-series chart below renders all

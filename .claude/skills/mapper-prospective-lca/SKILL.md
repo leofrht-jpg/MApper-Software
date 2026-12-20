@@ -27,11 +27,52 @@ only the rule moved. The third sibling-divergence in as many weeks; a third
 copy is how the second one survived.
 
 ```
-if not target_db or src_db == target_db:       keep
-if base_db is not None and src_db != base_db:  keep, SILENTLY
-if exists(target_db, code) is False:           keep, + WARNING
-otherwise:                                     translate
+if not target_db or src_db == target_db:       keep                      (unchanged)
+if base_db is not None and src_db != base_db:  keep, SILENTLY            (pinned)
+if exists(target_db, code) is None:            translate, not counted    (unverified)
+if exists(target_db, code):                    translate                 (code)
+same name + reference product + location,
+  exactly one, same unit:                      translate to THAT code    (attributes)
+otherwise:                                     keep the base, COUNTED    (fallback: missing |
+                                                                          ambiguous | unit_mismatch)
 ```
+
+### premise 2.5.2 re-codes every dataset: translation by attributes
+
+premise 2.5.2 (MApper 0.5.2 and later) gives EVERY dataset a new random code on every
+generation. Measured on an ecoinvent 3.11 copy: **0 of 25,412** base codes kept,
+and **0 of 41,359** codes equal between two generations of the same scenario
+and year. premise 2.1.x kept 100 % (MAp-test). With the code-only rule every
+base link fell back and every prospective archetype and fleet result computed
+on a database generated with 0.5.2 to 0.5.4 was the STATIC result.
+
+So when the code is absent, the link is matched by the base activity's
+`(name, reference product, location)` and the unit must agree. Measured on the
+same pair: unique in both databases, **25,411 of 25,412** matched one to one
+(the remaining one premise removed).
+
+- **The base activity is authoritative**; the attributes stored on the BOM link
+  (`EcoinventLink`) are used only when the base activity cannot be read.
+- **One index per prospective database per run** (`LinkTranslator`, one pass
+  over columns only, no pickled data). Never persisted: codes change at every
+  regeneration.
+- **`LinkTranslator.resolve` is the one caller of `resolve_link_db`**, and both
+  translators (`api/lca.py:_translate_demand_to_database`, every single-product
+  route and Monte Carlo; `core/dsm_lca_engine.py:_rewrite_db`, the fleet) go
+  through it. A fleet run shares one translator across the system and its
+  subsystems (`link_translator=`).
+- **Reported, structured**: `link_translation: list[LinkTranslationSummary]` on
+  `ArchetypeLCACalculateResult`, `ArchetypeTrajectoryResult`,
+  `ContributionAnalysisResult` and the fleet's `ImpactAssessmentMeta`, one per
+  prospective database (so per year): linked, by code, by attributes, fell
+  back, with each fallback's name, location and reason. The UI shows it as the
+  `prospective_links_fell_back` Diagnostic (`LinkTranslationNote`). Fallbacks
+  are no longer warning strings. One summary line per run and database goes
+  to mapper.log (counts only).
+- **The guard**: more than `MAX_FALLBACK_SHARE` (0.5) of the base links falling
+  back refuses the run: 422 `prospective_db_mismatch` (single product), or
+  `ProspectiveLinkMismatch` (fleet task error). The database does not match its
+  base; regenerate it.
 
 **Pinning a non-base database is the correct model, not a fallback**, which is
 why it does not warn. `mapper-tailpipe` holds only biosphere exchanges and no
@@ -53,11 +94,8 @@ so the two cannot disagree about what a database's base is. `base_db=None`
 deliberately degrades to the probe, so a caller that cannot say which base it
 targets still gets the guarded behaviour rather than the crash.
 
-**The fleet result has nowhere to put a warning.** `ImpactAssessmentResult` has
-no `warnings` field (the single-product result does), so a fleet translation
-warning is logged at WARNING level — reaching `mapper.log` and Settings → Logs
-— and collected on the pipeline. Adding a field is a schema change with
-frontend implications; it was left, deliberately.
+**The fleet result carries the summary** in `meta.link_translation` (since
+0.5.5); before that a fleet fallback reached only `mapper.log`.
 
 **The fleet pipeline must actually KNOW its base (walkthrough 4).** The UI
 never sets `ImpactAssessmentRequest.base_db` — the base travels inside each
@@ -92,6 +130,13 @@ locked by `test_premise_does_not_silence_mappers_own_loggers`.
   a warning that fires on every row of every year is a warning nobody reads.
 - **Don't add a third copy of the rule.** Both callers keep their own
   iteration; the decision is shared.
+- **Don't match by name alone, or fuzzily.** Name + reference product +
+  location, exactly one candidate, same unit; anything else falls back and is
+  counted. A wrong match changes numbers silently; a fallback is reported.
+- **Don't cache the attribute index beyond the run.** Codes change at every
+  regeneration.
+- **Don't build a translator per key in a loop.** Pass one (`translator=`);
+  a fresh one rebuilds the index for every key.
 
 ## Prospective Monte Carlo is UNREACHABLE, and premise carries no uncertainty
 

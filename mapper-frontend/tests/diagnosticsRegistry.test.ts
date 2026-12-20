@@ -27,7 +27,7 @@ describe('registry entries are well formed', () => {
     expect(entries.length).toBeGreaterThan(60)
     expect(entries.filter(([, e]) => e.origin === 'frontend').map(([c]) => c).sort()).toEqual([
       'import_cancelled', 'import_failed', 'import_task_lost', 'lcia_file_refused', 'method_install_failed',
-      'method_install_warnings',
+      'method_install_warnings', 'prospective_links_fell_back',
     ])
   })
 
@@ -55,6 +55,7 @@ const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'authored-excel' | 
   'method-library': 'components/impact/MethodLibrary.tsx',
   'import-wizard': 'components/ImportWizard.tsx',
   'database-explorer': 'components/databases/DatabaseImpact.tsx',
+  'prospective-links': 'components/impact/LinkTranslationNote.tsx',
 }
 
 describe('every entry is used, or is help-only', () => {

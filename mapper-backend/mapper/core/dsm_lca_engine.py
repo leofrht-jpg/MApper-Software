@@ -52,7 +52,7 @@ from mapper.core.bom_engine import (
     stages_in_scope,
 )
 from mapper.core.parameter_engine import ParameterEngine
-from mapper.core.prospective_links import resolve_link_db
+from mapper.core.prospective_links import FELL_BACK, PINNED, LinkTranslator, summary_line
 from mapper.core.time_basis import (
     TimeBasisResolver,
     split_by_vintage,
@@ -762,11 +762,10 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
     Differences from the base pipeline:
     - BOMs are re-flattened for each simulation year so that
       ``MaterialEvolution`` drives the per-year per-unit quantities.
-    - Optionally swaps every material's ecoinvent ``database`` to a
-      prospective database matched to the year (exact → nearest earlier).
-      Activity ``code`` is preserved, so activities must exist under the same
-      code in the prospective DB — which premise guarantees for copied
-      activities.
+    - Optionally swaps every material's ecoinvent link to a prospective
+      database matched to the year (exact → nearest earlier): by code, else by
+      the base activity's name, reference product and location (premise 2.5.2
+      gives every dataset a new code). See core/prospective_links.py.
     """
 
     def __init__(
@@ -775,6 +774,7 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
         prospective_dbs: list[tuple[str, int]] | None = None,
         fallback_base_db: str | None = None,
         temporal_mode: str = "block",
+        link_translator: LinkTranslator | None = None,
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -784,6 +784,13 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
         # module-level: bw2 project state is mutable.
         self._exists_cache: dict[tuple[str, str], bool | None] = {}
         self._link_warnings: list[str] = []
+        # Same decision, caches and tally as the single-product path; its
+        # summaries reach the result (meta.link_translation) and mapper.log.
+        # A caller running several pipelines in one run (a system and its
+        # subsystems) passes one translator so the counts and the guard cover
+        # the whole run.
+        self._translator = link_translator or LinkTranslator(
+            base_db_for_target=lambda _t: self._prospective_base_db())
         # Links from a non-base database (mapper-tailpipe, an authored
         # database) that stay on their source in every prospective year: the
         # correct model, not a gap, so they are summarised ONCE per run at INFO
@@ -801,7 +808,19 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
     def calculate(self, scope: str) -> list[DSMLCAResult]:
         out = super().calculate(scope)
         self._log_pinned_links()
+        self._report_links()
         return out
+
+    def _report_links(self) -> None:
+        """One mapper.log line per prospective database (counts only), then
+        the guard: a database where more than MAX_FALLBACK_SHARE of the base
+        links fell back does not match its base, and the run is refused
+        (``ProspectiveLinkMismatch``) rather than reported as prospective."""
+        summaries = self._translator.summaries()
+        for s in summaries:
+            (_log.warning if s["fell_back"] else _log.info)(summary_line(s))
+        for s in summaries:
+            self._translator.check(s["database"])
 
     def _applies_evolution(self, arc: Archetype) -> bool:
         # The projected pipeline re-flattens per year and always honours
@@ -858,33 +877,34 @@ class ProjectedDSMLCAPipeline(DSMLCAPipeline):
             # Interpolation: caller pins an explicit bracketing-anchor db.
             target_db = db
         # The decision is SHARED with the single-product translator -- see
-        # core/prospective_links.py. This loop used to rewrite every link's
-        # database unconditionally, which crashed the moment a BOM row pointed
-        # at a database premise never generated a variant of (mapper-tailpipe:
-        # 0 of its 2 codes exist in any premise DB, against 61 of 61 for
-        # ecoinvent). A link from a non-base database is pinned silently; a
-        # base-db code that failed to carry over is pinned WITH a warning.
+        # core/prospective_links.py: by code, then by the base activity's name,
+        # reference product and location (premise 2.5.2 re-codes every
+        # dataset). A link from a non-base database is pinned silently; a base
+        # link that cannot be matched stays on the base and is counted.
         rewritten = []
         for m in flat:
             if m.ecoinvent_activity is None:
                 rewritten.append(m)
                 continue
-            src_db = m.ecoinvent_activity.database
-            use_db, warning = resolve_link_db(
-                src_db, m.ecoinvent_activity.code, target_db,
-                self._prospective_base_db(), self._activity_exists,
-            )
-            if warning and warning not in self._link_warnings:
-                self._link_warnings.append(warning)
-                _log.warning("_rewrite_db(year=%d): %s", year, warning)
-            if use_db == src_db and not warning and target_db and src_db != target_db:
-                self._pinned_links.add((src_db, m.ecoinvent_activity.code))
-            if use_db == src_db:
+            link = m.ecoinvent_activity
+            self._translator.remember_links([link])
+            res = self._translator.resolve(link.database, link.code, target_db, exists=self._activity_exists)
+            if res.how == FELL_BACK:
+                msg = res.message
+                if msg not in self._link_warnings:
+                    self._link_warnings.append(msg)
+            elif res.how == PINNED:
+                self._pinned_links.add((link.database, link.code))
+            if res.database == link.database and res.code == link.code:
                 rewritten.append(m)
                 continue
-            new_link = m.ecoinvent_activity.model_copy(update={"database": use_db})
+            new_link = link.model_copy(update={"database": res.database, "code": res.code})
             rewritten.append(m.model_copy(update={"ecoinvent_activity": new_link}))
         return rewritten
+
+    def link_summaries(self) -> list[dict]:
+        """One summary per prospective database this run resolved links against."""
+        return self._translator.summaries()
 
     def _prospective_base_db(self) -> str | None:
         """The base this run's prospective databases were generated from.

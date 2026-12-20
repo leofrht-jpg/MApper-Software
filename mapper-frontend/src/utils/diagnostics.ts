@@ -37,6 +37,7 @@ export type DiagnosticSurface =
   | 'method-library'
   | 'import-wizard'
   | 'database-explorer'
+  | 'prospective-links'
   | 'help-only'
 
 export const DIAGNOSTICS = registry as Record<string, DiagnosticEntry>

@@ -436,7 +436,9 @@ PROSPECTIVE_TRANSLATORS = {
 
 
 def test_every_prospective_translator_shares_the_one_decision():
-    """Both must route through ``resolve_link_db``.
+    """Both must route through ``LinkTranslator.resolve``, which is the one
+    caller of ``resolve_link_db`` (it adds the per-run caches, the attribute
+    index and the tally).
 
     Asserting the shared CALL rather than re-checking each implementation is
     the point: a third copy of the rule is how the second one survived.
@@ -444,15 +446,18 @@ def test_every_prospective_translator_shares_the_one_decision():
     missing = [
         f"{rel}:{name}"
         for rel, name in sorted(PROSPECTIVE_TRANSLATORS)
-        if "resolve_link_db" not in _called_names(
+        if "resolve" not in _called_names(
             next(fn for fn in _functions(ast.parse((PKG / rel).read_text(encoding="utf-8")))
                  if fn.name == name)
         )
     ]
     assert not missing, (
         "these translate links to a prospective database without going through "
-        f"core/prospective_links.resolve_link_db: {missing}"
+        f"core/prospective_links.LinkTranslator.resolve: {missing}"
     )
+    links = ast.parse((PKG / "core/prospective_links.py").read_text(encoding="utf-8"))
+    resolve = next(fn for fn in _functions(links) if fn.name == "resolve")
+    assert "resolve_link_db" in _called_names(resolve)
 
 
 def test_a_non_base_source_database_is_pinned_not_translated():
@@ -467,24 +472,24 @@ def test_a_non_base_source_database_is_pinned_not_translated():
     def never(_db, _code):
         raise AssertionError("must not probe a non-base database")
 
-    db, warning = resolve_link_db(
+    res = resolve_link_db(
         "mapper-tailpipe", "6475855161f625ab7df55cdeb918d9d1",
         "ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2025",
         "ecoinvent-3.10-cutoff", never,
     )
-    assert db == "mapper-tailpipe"
-    assert warning is None
+    assert res.database == "mapper-tailpipe"
+    assert res.how == "pinned" and res.message is None
 
 
 def test_a_base_code_that_carries_over_is_translated():
     from mapper.core.prospective_links import resolve_link_db
 
-    db, warning = resolve_link_db(
+    res = resolve_link_db(
         "ecoinvent-3.10-cutoff", "abc", "premise_db",
         "ecoinvent-3.10-cutoff", lambda _d, _c: True,
     )
-    assert db == "premise_db"
-    assert warning is None
+    assert (res.database, res.code, res.how) == ("premise_db", "abc", "code")
+    assert res.message is None
 
 
 def test_a_base_code_that_does_NOT_carry_over_falls_back_AND_warns():
@@ -492,12 +497,13 @@ def test_a_base_code_that_does_NOT_carry_over_falls_back_AND_warns():
     translated and the reader has to be told."""
     from mapper.core.prospective_links import resolve_link_db
 
-    db, warning = resolve_link_db(
+    res = resolve_link_db(
         "ecoinvent-3.10-cutoff", "abc", "premise_db",
         "ecoinvent-3.10-cutoff", lambda _d, _c: False,
     )
-    assert db == "ecoinvent-3.10-cutoff"
-    assert warning and "not found in premise_db" in warning
+    assert res.database == "ecoinvent-3.10-cutoff"
+    assert res.how == "fallback" and res.reason == "missing"
+    assert res.message and "not found in the prospective database" in res.message
 
 
 def test_cannot_tell_translates_rather_than_pinning():
@@ -510,11 +516,11 @@ def test_cannot_tell_translates_rather_than_pinning():
     """
     from mapper.core.prospective_links import resolve_link_db
 
-    db, warning = resolve_link_db(
+    res = resolve_link_db(
         "base", "c1", "anchor_2030", "base", lambda _d, _c: None,
     )
-    assert db == "anchor_2030"
-    assert warning is None
+    assert res.database == "anchor_2030"
+    assert res.how == "unverified" and res.message is None
 
 
 def test_an_unknown_base_still_gets_the_guarded_probe():
@@ -522,8 +528,8 @@ def test_an_unknown_base_still_gets_the_guarded_probe():
     probe, never to the unconditional rewrite that crashed."""
     from mapper.core.prospective_links import resolve_link_db
 
-    db, warning = resolve_link_db(
+    res = resolve_link_db(
         "mapper-tailpipe", "x", "premise_db", None, lambda _d, _c: False,
     )
-    assert db == "mapper-tailpipe"
-    assert warning is not None
+    assert res.database == "mapper-tailpipe"
+    assert res.how == "fallback" and res.message is not None

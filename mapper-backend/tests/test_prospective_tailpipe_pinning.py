@@ -129,8 +129,12 @@ def test_a_real_base_db_gap_still_warns(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger="mapper.core.dsm_lca_engine"):
         pipe.calculate("inflows")
     msgs = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert any(f"{BASE}/gone not found in" in m for m in msgs)
+    # One summary line per prospective database (counts only), and the gap
+    # itself in the result's summary.
+    assert any("fell back" in m and "1 fell back" in m for m in msgs)
     assert not any("mapper-tailpipe" in m for m in msgs)
+    fallbacks = [f for s in pipe.link_summaries() for f in s["fallbacks"]]
+    assert {(f["database"], f["code"]) for f in fallbacks} == {(BASE, "gone")}
 
 
 def test_the_route_hands_each_scenario_its_own_base(monkeypatch):
@@ -140,7 +144,8 @@ def test_the_route_hands_each_scenario_its_own_base(monkeypatch):
     from mapper.api import impact
 
     src = inspect.getsource(impact)
-    assert "fallback_base_db=body.base_db or (scenario.base_db if scenario else None)" in src
+    assert "run_base = body.base_db or (scenario.base_db if scenario else None)" in src
+    assert "fallback_base_db=run_base," in src
 
 
 def test_premise_does_not_silence_mappers_own_loggers():

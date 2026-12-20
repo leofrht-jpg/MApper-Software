@@ -11,6 +11,7 @@ import { CollapsibleBlock } from '../ui/CollapsibleBlock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Layers, Loader2 } from 'lucide-react'
 import {
+  CodedHttpError,
   calculateArchetypeLCA,
   exportSingleProductProspective,
   getMethods,
@@ -38,6 +39,7 @@ import { useStopWaiting } from '../../hooks/useStopWaiting'
 import { ViewToggle } from './ViewToggle'
 import { MethodSelector } from './MethodSelector'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { LinkTranslationNote, ProspectiveMismatchNote } from './LinkTranslationNote'
 import { stageAmountsEqual } from './StageAmountsEditor'
 
 interface Props {
@@ -116,6 +118,8 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
   const { begin: beginRun, owns: ownsRun, end: endRun, stop: stopRun, stopped } = useStopWaiting()
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A refused run (prospective_db_mismatch) is shown through its code.
+  const [errorCode, setErrorCode] = useState<string | null>(null)
   // Runs outlive the panel (App mounts one page at a time), keyed per
   // archetype like the Static panel's. See sessionStateStore.
   const runKey = `singleProduct.projected.${archetypeId ?? ''}`
@@ -395,6 +399,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
     const run = beginRun()
     setIsCalculating(true)
     setError(null)
+    setErrorCode(null)
     setRuns([])
     setActiveRunIdx(0)
 
@@ -427,6 +432,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
     } catch (e: unknown) {
       if (!ownsRun(run)) return
       setError(e instanceof Error ? e.message : String(e))
+      setErrorCode(e instanceof CodedHttpError ? e.code : null)
     } finally {
       // Stop already closed the overlay; only the live run ends it here.
       if (ownsRun(run)) { endRun(run); setIsCalculating(false); setProgress(null) }
@@ -674,7 +680,10 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
             </div>
           )}
 
-          {error && (
+          {error && errorCode === 'prospective_db_mismatch' && (
+            <ProspectiveMismatchNote message={error} testId="single-product-projected-mismatch" />
+          )}
+          {error && errorCode !== 'prospective_db_mismatch' && (
             <div
               data-testid="single-product-projected-error"
               style={{
@@ -763,6 +772,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
               </div>
             )}
 
+            <LinkTranslationNote summaries={activeRun.result.link_translation} testId="single-product-projected-links" />
             <CoverageGapNote gaps={activeRun.result.coverage_gaps} testId="single-product-projected-coverage-note" />
             {/*
              * Both views stay mounted via visibility-toggle (display: none).

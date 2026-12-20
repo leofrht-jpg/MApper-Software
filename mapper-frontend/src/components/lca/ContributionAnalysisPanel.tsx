@@ -12,6 +12,7 @@ import {
   ChevronDown, ChevronRight, Download, Info, Loader2, X,
 } from 'lucide-react'
 import { SearchInput } from '../ui/SearchInput'
+import { LinkTranslationNote, linkFallbackTotals } from '../impact/LinkTranslationNote'
 import { Button } from '../ui/Button'
 import { CollapsibleCard } from '../ui/CollapsibleCard'
 import { ComputeProgress } from '../ui/ComputeProgress'
@@ -191,6 +192,11 @@ export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown
         </Button>
       </div>
 
+      {linkFallbackTotals(result.link_translation) && (
+        <div style={{ marginBottom: 'var(--space-3)' }}>
+          <LinkTranslationNote summaries={result.link_translation} testId="contribution-links" />
+        </div>
+      )}
       {result.warnings && result.warnings.length > 0 && (
         <div
           role="status"

@@ -38,6 +38,10 @@ app = FastAPI(title="MApper API", version=__version__)
 
 @app.on_event("startup")
 async def _hydrate() -> None:
+    # A 30 s busy timeout for the project database, now and after every
+    # project switch (core/sqlite_settings.py).
+    from mapper.core import sqlite_settings
+    sqlite_settings.install()
     _dsm.hydrate_from_disk()
     _parameters.install_parameters(parameter_storage.load_all())
     # Search indexes cut short by a quit or an error are built again.

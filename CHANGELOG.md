@@ -26,6 +26,9 @@ at 0.3.1 and is kept from here on.
 - A search index cut short (MApper closed, or an error) is never treated as complete: searching all databases keeps finding the activities, and the index is built again when MApper starts or the project is opened.
 - The whole app no longer stops responding while a project create, copy, rename, import or delete, or an LCIA method uninstall, waits for another database operation to finish.
 - Installing or removing an LCIA method now waits for any other database operation, and the other way round. A project switch during an install could move the rest of the install into the other project.
+- Browsing databases while a pLCA generation or an ecoinvent import writes no longer slows the write down or fails with "database is locked". A read that meets a write now waits up to 30 s for it instead of failing after 5 s and trying again, which held the write up: one year's database took 17 minutes instead of under a minute while the Database Explorer was open.
+- The Database Explorer, the database list and the flow search no longer freeze the rest of the app while they read: they run in the background, so other requests (and the message saying what an operation waits for) keep answering.
+- Exporting a project no longer freezes the app while it runs, and it waits for any database write to finish before archiving.
 
 ## [0.5.4] — 2026-12-19
 

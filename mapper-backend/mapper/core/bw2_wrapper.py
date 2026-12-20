@@ -149,6 +149,7 @@ def delete_project(name: str) -> str:
     return get_current_project()
 
 
+@holds_brightway_write("project export")
 def export_project(name: str, mode: str = "modelling") -> Path:
     """Write a project archive to a TEMP FILE and return its path.
 

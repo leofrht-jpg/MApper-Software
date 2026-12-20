@@ -62,6 +62,13 @@ async def search_flows(
     family: str | None = Query(None, description="Method family; default: EF v3.1, else the first installed"),
     limit: int = Query(30, ge=1, le=200),
 ) -> FlowSearchResponse:
+    from starlette.concurrency import run_in_threadpool
+
+    # Reads the project's SQLite database: off the event loop (see api/activities.py).
+    return await run_in_threadpool(_search_flows, q, database, family, limit)
+
+
+def _search_flows(q: str, database: str | None, family: str | None, limit: int) -> FlowSearchResponse:
     bd = _bw2()
     dbs = fc.biosphere_databases(bd)
     if database is None:

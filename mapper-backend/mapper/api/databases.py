@@ -255,7 +255,10 @@ async def delete_project_endpoint(name: str) -> DeleteProjectResponse:
 @router.post("/projects/export")
 async def post_export_project(body: ExportProjectRequest) -> Response:
     try:
-        path = export_project(body.name, mode=body.mode)
+        # Off the event loop, like every project operation: a full export tars
+        # the whole Brightway project (tens of GB) and waits for any Brightway
+        # write in progress.
+        path = await run_in_threadpool(export_project, body.name, mode=body.mode)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -300,7 +303,8 @@ async def post_import_project(file: UploadFile = File(...)) -> ProjectResponse:
 
 @router.get("/databases", response_model=list[DatabaseResponse])
 async def get_databases() -> list[DatabaseResponse]:
-    return [DatabaseResponse(**db) for db in list_databases()]
+    # Counts every database's rows: off the event loop (see api/activities.py).
+    return [DatabaseResponse(**db) for db in await run_in_threadpool(list_databases)]
 
 
 # ── Deleting a database ─────────────────────────────────────────────────────
@@ -327,7 +331,7 @@ async def get_database_references(name: str) -> dict:
 
     if name not in bw2data.databases:
         raise HTTPException(status_code=404, detail=f"There is no database named '{name}' in this project.")
-    refs = database_references(name)
+    refs = await run_in_threadpool(database_references, name)
     try:
         database_admin.check_deletable(name)
         refs["deletable"], refs["refusal"] = True, None

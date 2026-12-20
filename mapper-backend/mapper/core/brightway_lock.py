@@ -100,6 +100,7 @@ LOCK_HOLDERS = {
     "project rename": "a project rename",
     "project delete": "a project delete",
     "project import": "a project import",
+    "project export": "a project export",
     "LCIA method install": "an LCIA method install",
     "search index": "a search index build",
 }

@@ -8,6 +8,7 @@
 
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from starlette.concurrency import run_in_threadpool
 
 from mapper.core.bw2_wrapper import (
     build_selection_csv,
@@ -36,6 +37,11 @@ from mapper.core import export_names as en
 
 router = APIRouter()
 
+# Every route here reads the project's SQLite database. They keep ``async def``
+# but run the read in the threadpool: on the event loop, a read that waits for
+# a Brightway write (busy timeout) froze every other request, the status poll
+# included (#297 UI check: about 60 s).
+
 
 @router.get("/activities/search-all", response_model=list[ActivitySummary])
 async def search_all(
@@ -45,7 +51,7 @@ async def search_all(
 ) -> list[ActivitySummary]:
     """Search across all databases in the current project."""
     try:
-        items = search_all_activities(search, limit=limit, technosphere_only=technosphere_only)
+        items = await run_in_threadpool(search_all_activities, search, limit=limit, technosphere_only=technosphere_only)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     return [ActivitySummary(**a) for a in items]
@@ -56,7 +62,7 @@ async def search_all(
 @router.get("/activities/{database_name}/distinct-values", response_model=ActivityDistinctValues)
 async def list_distinct_values(database_name: str) -> ActivityDistinctValues:
     try:
-        values = get_distinct_values(database_name)
+        values = await run_in_threadpool(get_distinct_values, database_name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     return ActivityDistinctValues(**values)
@@ -73,7 +79,8 @@ async def list_activities(
     sort_by: str = "name_asc",
 ) -> ActivityPage:
     try:
-        items, total = get_activities(
+        items, total = await run_in_threadpool(
+            get_activities,
             database_name,
             offset=offset,
             limit=limit,
@@ -100,7 +107,7 @@ async def export_details(
     database_name: str, payload: ActivityExportRequest
 ) -> list[ActivityExportDetail]:
     try:
-        rows = get_activities_export_details(database_name, payload.codes)
+        rows = await run_in_threadpool(get_activities_export_details, database_name, payload.codes)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     return [ActivityExportDetail(**r) for r in rows]
@@ -114,7 +121,7 @@ async def export_selection(
     if fmt not in ("csv", "xlsx"):
         raise HTTPException(status_code=400, detail="format must be 'csv' or 'xlsx'")
     try:
-        rows = get_activities_export_details(database_name, payload.codes)
+        rows = await run_in_threadpool(get_activities_export_details, database_name, payload.codes)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -137,7 +144,7 @@ async def export_selection(
 @router.get("/activities/detail/{database_name}/{code}", response_model=ActivityDetail)
 async def get_activity(database_name: str, code: str) -> ActivityDetail:
     try:
-        detail = get_activity_detail(database_name, code)
+        detail = await run_in_threadpool(get_activity_detail, database_name, code)
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
     return ActivityDetail(**detail)
@@ -145,4 +152,4 @@ async def get_activity(database_name: str, code: str) -> ActivityDetail:
 
 @router.get("/methods", response_model=list[MethodFamily])
 async def list_methods() -> list[MethodFamily]:
-    return [MethodFamily(**f) for f in get_methods()]
+    return [MethodFamily(**f) for f in await run_in_threadpool(get_methods)]

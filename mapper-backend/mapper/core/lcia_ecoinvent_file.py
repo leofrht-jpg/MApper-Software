@@ -58,6 +58,7 @@ from xml.etree import ElementTree as ET
 import bw2data
 
 from mapper.core import lcia_method_engine as lme
+from mapper.core.brightway_lock import holds_brightway_write
 
 BIOSPHERE = "biosphere3"
 INSTALLER = "ecoinvent_lcia"
@@ -465,6 +466,7 @@ def preview(workbook: LCIAWorkbook, master: MasterData, linked: dict[Method, Lin
 # ── Install / uninstall ──────────────────────────────────────────────────────
 
 
+@holds_brightway_write("LCIA method install")
 def install(workbook: LCIAWorkbook, master: MasterData, linked: dict[Method, LinkedMethod],
             methods: Iterable[Iterable[str]], on_progress: lme.ProgressCallback | None = None) -> lme.InstallResult:
     """Register the selected methods under their tagged tuples. Never overwrites.

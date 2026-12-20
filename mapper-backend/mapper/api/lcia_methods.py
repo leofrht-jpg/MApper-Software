@@ -412,7 +412,10 @@ async def post_ecoinvent_file_install(
 
 @router.delete("/{method_id}")
 async def delete_method(method_id: str, by_tag: bool = False) -> dict:
-    removed = uninstall(method_id, by_tag=by_tag)
+    from starlette.concurrency import run_in_threadpool
+
+    # Off the event loop: it waits for any Brightway write in progress.
+    removed = await run_in_threadpool(uninstall, method_id, by_tag=by_tag)
     return {"method_id": method_id, "tuples_removed": removed}
 
 

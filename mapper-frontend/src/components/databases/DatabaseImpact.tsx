@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Diagnostic } from '../ui/Diagnostic'
+import { BrightwayWaitNote } from '../ui/BrightwayWaitNote'
 import { confirmDialog } from '../ui/dialogs'
 import {
   CodedHttpError,
@@ -115,6 +116,7 @@ export function ReplaceConfirmBody({ refs, initial, onChange }: {
  * it is the last database; an authored database keeps its own Delete. */
 export function DeleteDatabaseControl({ database, onDeleted }: { database: string; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [refusal, setRefusal] = useState<{ code: string; message: string } | null>(null)
 
   const onDelete = async () => {
@@ -140,6 +142,7 @@ export function DeleteDatabaseControl({ database, onDeleted }: { database: strin
         destructive: true,
       })
       if (!ok) return
+      setDeleting(true)
       await deleteDatabase(database)
       onDeleted()
     } catch (e) {
@@ -147,6 +150,7 @@ export function DeleteDatabaseControl({ database, onDeleted }: { database: strin
       else setRefusal({ code: 'database_delete_failed', message: e instanceof Error && e.message ? e.message : `Deleting ${database} failed.` })
     } finally {
       setBusy(false)
+      setDeleting(false)
     }
   }
 
@@ -155,6 +159,7 @@ export function DeleteDatabaseControl({ database, onDeleted }: { database: strin
       <Button variant="danger" size="sm" onClick={() => void onDelete()} disabled={busy} data-testid="database-delete">
         <Trash2 size={14} /> Delete database
       </Button>
+      <BrightwayWaitNote op={deleting ? 'database delete' : null} />
       {refusal && (
         <Diagnostic
           code={refusal.code}

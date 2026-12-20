@@ -1058,6 +1058,36 @@ export async function getActivities(
   return request<ActivityPage>(`/activities/${encodeURIComponent(database)}?${params}`, signal ? { signal } : undefined)
 }
 
+/** Who holds the Brightway write lock, who waits, and the background search
+ * indexes (GET /brightway/status). Cheap; ask at most once a second. */
+export interface BrightwayLockEntry {
+  /** The operation's kind: "pLCA generation", "project switch", ... */
+  what: string
+  /** "writing 2035", or the database a search index is for. */
+  detail: string | null
+  /** Plain description for messages: "the pLCA generation". */
+  description: string
+  seconds: number
+}
+
+export type SearchIndexStateName = 'pending' | 'building' | 'ready' | 'failed'
+
+export interface SearchIndexState {
+  database: string
+  state: SearchIndexStateName
+  done?: number | null
+  total?: number | null
+}
+
+export interface BrightwayStatus {
+  lock: { holder: BrightwayLockEntry | null; waiting: BrightwayLockEntry[] }
+  search_indexes: SearchIndexState[]
+}
+
+export async function getBrightwayStatus(): Promise<BrightwayStatus> {
+  return request<BrightwayStatus>('/brightway/status')
+}
+
 export async function searchAllActivities(
   search: string,
   limit = 50,
@@ -3386,10 +3416,20 @@ export interface PLCAGenerateResponse {
   mode: PLCAMode
 }
 
+/** One generation stage and its elapsed seconds (the running one so far). */
+export interface PLCAStage {
+  label: string
+  seconds: number
+  done: boolean
+}
+
 export interface PLCAProgressMessage {
   type: 'progress' | 'done' | 'error' | 'cancelled'
   stage?: string
   pct?: number
+  /** Every stage so far, in order: Setup, Calculations (all years),
+   * Preparing / Writing per year, Done. */
+  stages?: PLCAStage[]
   written?: string[]
   error?: string
   task_id?: string

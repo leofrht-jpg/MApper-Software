@@ -65,6 +65,9 @@ class WriteStages:
         self.process = 0.0
         self.search_index_skipped = False
         self.total = 0.0
+        #: Called with the database name when its write starts and ends.
+        self.on_start: Callable[[str], None] | None = None
+        self.on_end: Callable[[str], None] | None = None
 
     def line(self, export_preparation: float | None) -> str:
         prep = f"{export_preparation:.1f} s" if export_preparation is not None else "not measured"
@@ -74,6 +77,18 @@ class WriteStages:
             f"index rebuild {self.index_rebuild:.1f} s, process {self.process:.1f} s, "
             f"search index {search}, total {self.total:.1f} s"
         )
+
+
+def _call(hook: Callable[[str], None] | None, name: str) -> None:
+    """Run a progress hook; only a cancellation may escape it."""
+    if hook is None:
+        return
+    try:
+        hook(name)
+    except Exception as exc:
+        if type(exc).__name__ == "CancelledOperation":
+            raise
+        logger.exception("pLCA: progress hook failed")
 
 
 def _install() -> None:
@@ -97,10 +112,12 @@ def _install() -> None:
                 return orig_write(self, data, process=process)
             t0 = time.perf_counter()
             st.started_at = time.time()
+            _call(st.on_start, self.name)
             try:
                 return orig_write(self, data, process=process)
             finally:
                 st.total = time.perf_counter() - t0
+                _call(st.on_end, self.name)
 
         def efficient_write_many_data(self, data, indices=True):
             st = _ACTIVE.get(self.name)
@@ -169,10 +186,17 @@ def _create_indexes() -> None:
 
 
 @contextmanager
-def lean_writes(names: Iterable[str]) -> Iterator[dict[str, WriteStages]]:
-    """Make writes of ``names`` lean while the block runs; yields their stage records."""
+def lean_writes(
+    names: Iterable[str],
+    on_start: Callable[[str], None] | None = None,
+    on_end: Callable[[str], None] | None = None,
+) -> Iterator[dict[str, WriteStages]]:
+    """Make writes of ``names`` lean while the block runs; yields their stage records.
+    ``on_start`` / ``on_end`` are called with each name as its write starts and ends."""
     _install()
     stages = {n: WriteStages(n) for n in names}
+    for st in stages.values():
+        st.on_start, st.on_end = on_start, on_end
     with _LOCK:
         busy = set(stages) & set(_ACTIVE)
         if busy:
@@ -248,7 +272,7 @@ def _index_one(project: str, name: str, current: Callable[[], str]) -> str:
 
     from mapper.core.brightway_lock import background_hold, writer_waiting
 
-    with background_hold():
+    with background_hold(name):
         if current() != project:
             return "switched"
         if name not in bw2data.databases:
@@ -256,6 +280,7 @@ def _index_one(project: str, name: str, current: Callable[[], str]) -> str:
         if is_searchable(name) and not bw2data.databases[name].get(PENDING_KEY):
             return "already"
         db = bw2data.Database(name)
+        _set_state(project, name, "building", done=0, total=len(db))
         im = IndexManager(db.filename)
         ix = _fresh_index(db.filename)  # never builds on top of a half-built index
         writer = ix.writer()
@@ -263,6 +288,7 @@ def _index_one(project: str, name: str, current: Callable[[], str]) -> str:
         try:
             for i, ds in enumerate(db):
                 writer.add_document(**im._format_dataset(ds))
+                _progress(project, name, i + 1)
                 if _after_document is not None:
                     _after_document(name, i)
                 if (i + 1) % CHECK_EVERY == 0:
@@ -296,6 +322,56 @@ def _index_one(project: str, name: str, current: Callable[[], str]) -> str:
         return "done"
 
 
+# ── search index state, for the UI ─────────────────────────────────────────────
+#: (project, database) -> {"state": "building" | "ready" | "failed", "done", "total"}.
+#: In memory: after a restart an unfinished database is "pending" again (its
+#: PENDING_KEY mark) and is built again.
+_STATES: dict[tuple[str, str], dict] = {}
+_SLOCK = threading.Lock()
+
+
+def _set_state(project: str, name: str, state: str | None, **extra) -> None:
+    with _SLOCK:
+        if state is None:
+            _STATES.pop((project, name), None)
+        else:
+            _STATES[(project, name)] = {"state": state, **extra}
+
+
+def _progress(project: str, name: str, done: int) -> None:
+    entry = _STATES.get((project, name))
+    if entry is not None:
+        entry["done"] = done
+
+
+def search_index_states() -> list[dict]:
+    """Search index state of each database of the current project that MApper
+    indexes in the background: "pending", "building" (with done/total),
+    "ready" (finished in this session) or "failed" (search scans it; built again
+    at the next start or project switch)."""
+    import bw2data
+
+    try:
+        project = bw2data.projects.current
+        pending = set(pending_search_indexes())
+    except Exception:
+        return []
+    with _SLOCK:
+        known = {n: dict(e) for (p, n), e in _STATES.items() if p == project}
+    out = []
+    for name in sorted(pending | set(known)):
+        e = known.get(name)
+        if e is None or (name in pending and e["state"] == "ready"):
+            e = {"state": "pending"}
+        elif name not in pending and e["state"] != "ready":
+            continue  # deleted, or finished in a way the mark already shows
+        row = {"database": name, "state": e["state"]}
+        if e["state"] == "building":
+            row["done"], row["total"] = e.get("done", 0), e.get("total")
+        out.append(row)
+    return out
+
+
 def build_search_indexes(
     project: str,
     names: Iterable[str],
@@ -319,7 +395,9 @@ def build_search_indexes(
             if outcome != "yielded":
                 break
             logger.info("pLCA: search index of %s paused for a database write; will retry", name)
+            _set_state(project, name, "pending")
             wait_until_no_writer_waits()
+        _set_state(project, name, {"done": "ready", "failed": "failed"}.get(outcome))
         if outcome == "done":
             done.append(name)
             logger.info("pLCA: search index of %s built in %.1f s (background)", name, time.perf_counter() - t0)

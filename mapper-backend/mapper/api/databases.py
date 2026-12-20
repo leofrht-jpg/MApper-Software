@@ -116,10 +116,16 @@ def _rehydrate_after_storage_write() -> None:
 
 @router.post("/projects/switch", response_model=ProjectResponse)
 async def post_switch_project(body: SwitchProjectRequest) -> ProjectResponse:
+    from starlette.concurrency import run_in_threadpool
+
+    from mapper.core.prospective_writes import resume_search_indexes
+
     try:
-        switch_project(body.name)
+        # Off the event loop: the switch waits for any Brightway write in progress.
+        await run_in_threadpool(switch_project, body.name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    resume_search_indexes()
     return ProjectResponse(name=body.name, is_current=True)
 
 
@@ -347,8 +353,11 @@ async def delete_database_endpoint(name: str) -> dict:
                        "which also removes its definition.",
             "database": name,
         })
+    from starlette.concurrency import run_in_threadpool
+
     try:
-        database_admin.delete_database(name)
+        # Off the event loop: the delete waits for any Brightway write in progress.
+        await run_in_threadpool(database_admin.delete_database, name)
     except database_admin.DatabaseDeleteRefused as exc:
         raise HTTPException(status_code=409, detail={
             "error": "database_delete_refused", "message": str(exc), "database": name,

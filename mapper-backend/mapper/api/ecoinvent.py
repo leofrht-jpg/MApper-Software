@@ -19,6 +19,7 @@ import ecoinvent_interface as ei
 
 from mapper.core import database_admin
 from mapper.core.ecoinvent_biosphere import BiosphereAudit, BiosphereConflict, find_elementary_exchanges_xml
+from mapper.core.brightway_lock import holds_brightway_write
 from mapper.core.tasks import Task, create_task, get_task, run_in_thread
 from mapper.models.schemas import (
     BrowseFolderRequest,
@@ -214,6 +215,7 @@ def _reconcile_biosphere(task: Task, audit: BiosphereAudit, xml_path: Path | Non
         )
 
 
+@holds_brightway_write("ecoinvent import")
 def _import_worker(task: Task, username: str, password: str, version: str, system_model: str,
                    replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     import bw2data
@@ -365,6 +367,7 @@ async def browse_folder(body: BrowseFolderRequest) -> BrowseFolderResponse:
     return BrowseFolderResponse(valid=True, spold_count=count, path=str(path), message="ok")
 
 
+@holds_brightway_write("ecoinvent import")
 def _import_local_worker(task: Task, db_name: str, dirpath: str,
                          replace_existing: bool = False, backup_dir: str | None = None) -> dict:
     """Import ecospold2 activities from a local folder.

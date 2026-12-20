@@ -25,6 +25,8 @@ import numpy as np
 from scipy.sparse.linalg import spsolve, splu
 
 from mapper.core import project_storage
+from mapper.core.prospective_writes import is_searchable
+from mapper.core.brightway_lock import holds_brightway_write
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +45,13 @@ def list_projects() -> list[dict]:
     ]
 
 
+@holds_brightway_write("project switch")
 def switch_project(name: str) -> str:
     bw2data.projects.set_current(name)
     return get_current_project()
 
 
+@holds_brightway_write("project create")
 def create_project(name: str) -> str:
     """Create a new empty brightway2 project and switch to it."""
     name = (name or "").strip()
@@ -60,6 +64,7 @@ def create_project(name: str) -> str:
     return name
 
 
+@holds_brightway_write("project copy")
 def duplicate_project(source: str, new_name: str) -> str:
     """Copy ``source`` project into ``new_name`` and leave ``new_name`` active."""
     new_name = (new_name or "").strip()
@@ -83,6 +88,7 @@ def duplicate_project(source: str, new_name: str) -> str:
     return new_name
 
 
+@holds_brightway_write("project rename")
 def rename_project(name: str, new_name: str) -> str:
     """Rename ``name`` to ``new_name``, carrying MApper's storage with it.
 
@@ -124,6 +130,7 @@ def rename_project(name: str, new_name: str) -> str:
     return new_name
 
 
+@holds_brightway_write("project delete")
 def delete_project(name: str) -> str:
     """Delete ``name``. Refuses to delete the only remaining project.
 
@@ -220,6 +227,7 @@ def export_project(name: str, mode: str = "modelling") -> Path:
             bw2data.projects.set_current(original)
 
 
+@holds_brightway_write("project import")
 def import_project(data: bytes) -> str:
     """Create a new project from an exported tar.gz, disambiguating the name
     if a project with the same name already exists."""
@@ -417,6 +425,12 @@ def search_all_activities(
         if remaining <= 0:
             break
         try:
+            # A prospective database MApper generated is written without a
+            # search index, which is built in the background afterwards
+            # (core/prospective_writes.py). Until then search() would find
+            # nothing in it without raising, so scan it instead.
+            if not is_searchable(db_name):
+                raise LookupError("not searchable yet")
             # Whoosh-indexed search — fast
             hits = db.search(q, limit=remaining)
             for act in hits:

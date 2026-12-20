@@ -415,6 +415,12 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
             if result.fallback_warning:
                 payload["warning"] = result.fallback_warning
             loop.call_soon_threadsafe(_notify_all, task, payload)
+            # The databases were written without a search index (see
+            # core/prospective_writes.py); build it after "done", never before.
+            # Until it is built, "search all databases" scans them instead.
+            from mapper.core.prospective_writes import build_search_indexes_in_background
+
+            build_search_indexes_in_background(project, list(result.names))
         except CancelledOperation:
             # Cancellation skips the registry write — incomplete prospective
             # databases must not appear in the UI. The bw2 db itself may
@@ -451,12 +457,22 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
 
 @router.delete("/databases/{name}")
 async def delete_database(name: str) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
+    from mapper.core.brightway_lock import brightway_write
+
     project = get_current_project()
-    if name in bw2data.databases:
-        try:
-            del bw2data.databases[name]
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Failed to delete database: {exc}")
+
+    def _delete() -> None:
+        with brightway_write("database delete"):
+            if name in bw2data.databases:
+                del bw2data.databases[name]
+
+    try:
+        # Off the event loop: the delete waits for any Brightway write in progress.
+        await run_in_threadpool(_delete)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to delete database: {exc}")
     plca_storage.unregister(project, name)
     return {"deleted": True, "name": name}
 

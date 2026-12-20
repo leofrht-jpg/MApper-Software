@@ -29,6 +29,8 @@ import tarfile
 from pathlib import Path
 from typing import Iterable
 
+from mapper.core.brightway_lock import holds_brightway_write
+
 BIOSPHERE = "biosphere3"
 
 
@@ -87,6 +89,7 @@ def check_deletable(database: str) -> None:
             )
 
 
+@holds_brightway_write("database delete")
 def delete_database(database: str) -> None:
     """Delete ``database`` outside any transaction and check it is gone.
 

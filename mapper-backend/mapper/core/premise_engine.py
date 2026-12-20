@@ -44,6 +44,7 @@ import os
 import re
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -434,9 +435,21 @@ class ProspectiveDBGenerator:
 
         Raises :class:`PremiseKeyMissingError` if the key is not configured.
         """
+        import contextlib
+        import sys
+
+        from mapper.core.prospective_writes import LogLines
+
+        out = LogLines(_log_premise, original=sys.__stdout__)
+        err = LogLines(_log_premise, original=sys.__stderr__)
         try:
-            return self._generate()
+            # premise's and bw2data's own progress lines go to mapper.log with
+            # timestamps, so a slow run can be read stage by stage afterwards.
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return self._generate()
         finally:
+            out.close_devnull()
+            err.close_devnull()
             # premise reconfigures logging during a run and disables every
             # existing logger, MApper's too; the caller logs a failure next.
             from mapper.core.log_config import reenable_mapper_loggers
@@ -464,6 +477,7 @@ class ProspectiveDBGenerator:
             premise_version(), self.base_db, self.source_version, self.system_model,
             self.iam, self.ssp, self.years, self.mode,
         )
+        _log_stage(_start_line())
         ndb = new_database(
             scenarios=scenarios,
             source_db=self.base_db,
@@ -477,10 +491,13 @@ class ProspectiveDBGenerator:
             generate_reports=False,
             keep_imports_uncertainty=False,
         )
+        _log_stage(f"pLCA stage: setup done at {time.time() - t0:.1f} s")
         self._emit("loading inventories", 0.1)
 
         self._emit("applying transformations", 0.2)
         ndb.update()
+        t_update = time.time()
+        _log_stage(f"pLCA stage: update done at {t_update - t0:.1f} s ({len(self.years)} year(s))")
         self._emit("transformations complete", 0.75)
 
         scenarios_meta = [
@@ -492,11 +509,12 @@ class ProspectiveDBGenerator:
             self.sdf_dir.mkdir(parents=True, exist_ok=True)
             self._emit("writing superstructure database", 0.85)
             try:
-                ndb.write_superstructure_db_to_brightway(
-                    name=db_name,
-                    filepath=str(self.sdf_dir),
-                    file_format="excel",
-                )
+                with _timed_writes([db_name], t_update):
+                    ndb.write_superstructure_db_to_brightway(
+                        name=db_name,
+                        filepath=str(self.sdf_dir),
+                        file_format="excel",
+                    )
             except Exception as exc:
                 # Known edge cases in premise's superstructure export path
                 # (e.g. missing biosphere flow lookups on ecoinvent 3.10)
@@ -518,7 +536,9 @@ class ProspectiveDBGenerator:
                     prospective_db_name(self.base_db, self.iam, self.ssp, year)
                     for year in self.years
                 ]
-                ndb.write_db_to_brightway(name=names)
+                with _timed_writes(names, time.time()):
+                    ndb.write_db_to_brightway(name=names)
+                _log_stage(f"pLCA stage: done (fallback) at {time.time() - t0:.1f} s")
                 self._emit(f"done (fallback) in {time.time() - t0:.0f}s", 1.0)
                 return GenerationResult(
                     mode="separate",
@@ -527,6 +547,7 @@ class ProspectiveDBGenerator:
                     fallback_warning=fallback_warning,
                 )
             sdf_path = self.sdf_dir / f"scenario_diff_{db_name}.xlsx"
+            _log_stage(f"pLCA stage: done at {time.time() - t0:.1f} s")
             self._emit(f"done in {time.time() - t0:.0f}s", 1.0)
             return GenerationResult(
                 mode="superstructure",
@@ -540,9 +561,66 @@ class ProspectiveDBGenerator:
             for year in self.years
         ]
         self._emit("writing databases to brightway", 0.85)
-        ndb.write_db_to_brightway(name=names)
+        with _timed_writes(names, t_update):
+            ndb.write_db_to_brightway(name=names)
+        _log_stage(f"pLCA stage: done at {time.time() - t0:.1f} s")
         self._emit(f"done in {time.time() - t0:.0f}s", 1.0)
         return GenerationResult(mode="separate", names=names, scenarios=scenarios_meta)
+
+
+def _log_stage(message: str) -> None:
+    """INFO line in mapper.log. premise disables MApper's loggers mid-run
+    (log_config.reenable_mapper_loggers), so re-enable them first."""
+    from mapper.core.log_config import reenable_mapper_loggers
+
+    reenable_mapper_loggers()
+    logger.info(message)
+
+
+_premise_log = logging.getLogger("mapper.premise_output")
+
+
+def _log_premise(line: str) -> None:
+    from mapper.core.log_config import reenable_mapper_loggers
+
+    reenable_mapper_loggers()
+    _premise_log.info(line)
+
+
+def _start_line() -> str:
+    try:
+        import bw2data
+
+        from mapper.core.prospective_writes import project_size
+
+        n, size = project_size(bw2data.projects.dir)
+        size_txt = f"{size / 1e9:.2f} GB" if size is not None else "unknown"
+        return f"pLCA stage: start, {n} databases in the project, lci SQLite file {size_txt}"
+    except Exception:  # noqa: BLE001
+        return "pLCA stage: start (project size unknown)"
+
+
+@contextmanager
+def _timed_writes(names: list[str], since: float):
+    """premise's Brightway write of ``names`` made lean (prospective_writes),
+    with one mapper.log line per database: export preparation (from ``since``
+    or the end of the previous database's write to the start of this one),
+    SQLite write, index rebuild, process, search index, total."""
+    from mapper.core.brightway_lock import brightway_write
+    from mapper.core.prospective_writes import lean_writes
+
+    with brightway_write("pLCA generation"), lean_writes(names) as stages:
+        try:
+            yield stages
+        finally:
+            prev_end = since
+            for name in names:
+                st = stages[name]
+                if st.started_at is None:
+                    _log_stage(f"pLCA write {name}: not written")
+                    continue
+                _log_stage(st.line(st.started_at - prev_end))
+                prev_end = st.started_at + st.total
 
 
 def clear_premise_cache() -> None:

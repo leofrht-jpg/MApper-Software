@@ -478,6 +478,12 @@ class ProspectiveDBGenerator:
                 self._emit(_preparing(names[i + 1]), pct(i + 1, 0.0))
 
         def on_wait(holder: dict | None) -> None:
+            from mapper.core.brightway_lock import SEARCH_INDEX
+
+            # The background search index gives way within a moment: not a wait
+            # worth a stage (it showed as "Waiting ... 0 s" in the real app).
+            if (holder or {}).get("what") == SEARCH_INDEX:
+                return
             self._emit(waiting_stage(holder), 0.8)
 
         def on_acquired() -> None:  # after a wait, preparation starts now

@@ -256,6 +256,35 @@ def test_a_generation_that_waits_says_so_and_lists_every_stage(project, monkeypa
     assert pw.wait_until_idle(timeout=60)
 
 
+def test_a_moment_behind_the_search_index_is_not_a_stage(project, monkeypatch, tmp_path):
+    import bw2data
+
+    monkeypatch.setattr(pe, "IAM_FILES_DIR", tmp_path / "iam")
+    ndb = MagicMock(name="NewDatabase")
+    ndb.write_db_to_brightway.side_effect = lambda name: [bw2data.Database(n).write(_data(n)) for n in name]
+    monkeypatch.setattr(pe, "NewDatabase", lambda **kw: ndb)
+    monkeypatch.setattr(pe, "load_premise_key", lambda: b"fake-key")
+    stages: list[str] = []
+    gen = pe.ProspectiveDBGenerator(base_db="ecoinvent-3.10-cutoff", iam="remind", ssp="SSP2-NPi", years=[2025],
+                                    mode="separate", on_progress=lambda st, pct: stages.append(st))
+    asked = threading.Event()
+    release = threading.Event()
+
+    def index():
+        with bl.background_hold("some database"):
+            asked.set()
+            release.wait(T)
+    threading.Thread(target=index, daemon=True).start()
+    assert asked.wait(T)
+    t = threading.Thread(target=gen.generate, daemon=True)
+    t.start()
+    assert bl.wait_until_waiting("pLCA generation", T)
+    release.set()
+    t.join(T)
+    assert not any(s.startswith("Waiting") for s in stages), stages
+    assert pw.wait_until_idle(timeout=60)
+
+
 def test_the_lock_detail_follows_the_year_being_written(project, monkeypatch, tmp_path):
     import bw2data
 

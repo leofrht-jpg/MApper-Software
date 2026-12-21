@@ -17,10 +17,9 @@ deleting it in the PR that resolves it.
     contribution, multi-year, Monte Carlo, fleet Projected): today each one
     resolves one database per year and `resolve_prospective_dbs` rejects
     `year: null`.
-  - Activity matching by name, reference product and location: premise 2.5.2
-    resets every activity code in a superstructure export (`reset_all_codes`),
-    so the code-based translation of BOM links finds nothing and falls back to
-    base ecoinvent.
+  - Activity matching by name, reference product and location: done in 0.5.5
+    for Separate databases (#299, `core/prospective_links.LinkTranslator`);
+    a superstructure would use the same matching once it computes per year.
   - The superstructure write fails on ecoinvent 3.10 (premise edge case; the
     engine falls back to per-year databases), so 3.10 projects never produced
     one and only 3.12 hit the bug.
@@ -33,16 +32,23 @@ deleting it in the PR that resolves it.
   stop ended it. Find out why it relaunches (likely the Tauri shell or launchd
   restoring the app), and make the release routine quit cleanly (Quit from the
   app menu, or a quit that also stops the sidecar). Build log 0.5.4, Notes.
+  For 0.5.5, `osascript -e 'tell application "MApper" to quit'` stopped the
+  app and its backend cleanly, with nothing relaunched.
+- [ ] **The trajectory route raises on every call.**
+  `/lca/calculate-archetype-trajectory` reads `body.basis_amounts`, which
+  `ArchetypeTrajectoryRequest` does not have (since #76). No UI caller and no
+  test, so nothing noticed. Add the field (or drop the argument) and a test
+  that drives the route. Build log 0.5.5, Notes.
 
 ### Waiting
 
-- [ ] The Windows student (project "Master Thesis") retries REMIND SSP1-NPi from
-  ecoinvent-3.12-cutoff on 0.5.4, generating Separate databases (on 0.5.3 a
-  superstructure from 3.12 computed nothing; premise 2.5.2 has no SSP1-Base).
-  The existing superstructure database is now greyed out and refused. No test
-  on a real Windows machine since 0.5.0; when possible, test 0.5.4 on the
-  Windows laptop in Denmark (a prospective database and an ecoinvent account
-  import).
+- [ ] The Windows student (project "Master Thesis") reruns his prospective
+  results on 0.5.5: on 0.5.2 to 0.5.4 they were static (every link fell back,
+  #299). His existing Separate databases need no regeneration. Ask for his
+  mapper.log afterwards, and for `plca_fallback_check.py` output
+  (`~/PhD/MApper-diagnostics/`) if anything still falls back. No test on a
+  real Windows machine since 0.5.0; when possible, test 0.5.5 on the Windows
+  laptop in Denmark (a prospective database and an ecoinvent account import).
 - [ ] First frontend-only PR after #284: check that the required backend checks
   pass on Ubuntu and branch protection accepts them.
 - [ ] Deploy the website if not done yet (MApper-Website #20, merged 2026-12-18).

@@ -1,8 +1,26 @@
-# Release history, 0.4.0 to 0.5.4
+# Release history, 0.4.0 to 0.5.5
 
 One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
 each release has the full record (steps, checks, the PRs it contains).
 Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
+
+## 0.5.5 (2026-12-21)
+
+- Tag `v0.5.5` on `9d1e04b`, published 2026-12-21 09:12 UTC. Release PR #300.
+  Zenodo 10.5281/zenodo.25481010.
+- Prospective archetype and fleet results on databases generated with 0.5.2
+  to 0.5.4 were static: premise 2.5.2 gives every dataset a new code, and
+  links were translated by code only. Links are now matched by name,
+  reference product and location with the unit checked; results report what
+  still falls back, and more than half falling back refuses the run (#299).
+  Faster premise writes and stage timers (#296); waiting messages and project
+  operations off the event loop (#297); a 30 s SQLite busy timeout with reads
+  and project export off the event loop (#298).
+- macOS dmg 350,734,328 bytes, SHA-256 `defb4cad…5539a7a3`; Windows installer
+  328,768,533 bytes, SHA-256 `f2fdae70…dc550c5f` (run 50761966159).
+- CHANGELOG and CITATION.cff date it 2026-12-20; the tag is from 2026-12-21.
+- No test on a real Windows machine before publishing.
+- Log: `build-logs/2026-12-21_0.5.5_9d1e04b.md`.
 
 ## 0.5.4 (2026-12-19)
 

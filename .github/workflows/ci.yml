@@ -15,9 +15,15 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A new push to a pull request cancels its outdated run. Every other run (a push
+# to main, a manual run) is alone in its group, so nothing cancels or replaces
+# it: two PRs merged minutes apart used to share the group of refs/heads/main,
+# and the first commit on main never finished CI (#304, cancelled by #302).
+# cancel-in-progress: false alone is not enough: a shared group keeps only one
+# waiting run and drops the others.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ── Which parts can this change affect? ─────────────────────────────────────

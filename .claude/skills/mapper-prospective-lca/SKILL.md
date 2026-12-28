@@ -37,6 +37,12 @@ otherwise:                                     keep the base, COUNTED    (fallba
                                                                           ambiguous | unit_mismatch)
 ```
 
+### The foreground follows the database's year too
+
+Translating the links moves only the background. The archetype's own quantities
+resolve at the database's registry year (`core/foreground_year.py`); without one
+they stay as entered, with a warning.
+
 ### premise 2.5.2 re-codes every dataset: translation by attributes
 
 premise 2.5.2 (MApper 0.5.2 and later) gives EVERY dataset a new random code on every

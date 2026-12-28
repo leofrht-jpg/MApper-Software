@@ -38,6 +38,7 @@ import { useStopWaiting } from '../../hooks/useStopWaiting'
 import { stageAmountsEqual } from './StageAmountsEditor'
 import { useMonteCarloStore } from '../../stores/monteCarloStore'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { ForegroundYearNote } from './ForegroundYearNote'
 
 // A supply chain tree belongs to ONE Calculate. Each run takes a new id, so a recalculation
 // (parameters or database edited in between) never reuses a tree built for earlier numbers.
@@ -579,6 +580,7 @@ export function SingleProductStaticPanel({ archetypeId, onNavigate }: Props) {
                 />
               </div>
             )}
+            <ForegroundYearNote items={[activeResult]} testId="single-product-static-foreground" />
             <CoverageGapNote gaps={activeResult.coverage_gaps} testId="single-product-static-coverage-note" />
             <CollapsibleBlock storageKey="single-static.results" testId="single-static-results-table" title="Impact categories" summary={`${activeResult.results.length} indicators`}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)' }}>

@@ -34,11 +34,6 @@ deleting it in the PR that resolves it.
   app menu, or a quit that also stops the sidecar). Build log 0.5.4, Notes.
   For 0.5.5, `osascript -e 'tell application "MApper" to quit'` stopped the
   app and its backend cleanly, with nothing relaunched.
-- [ ] **The trajectory route raises on every call.**
-  `/lca/calculate-archetype-trajectory` reads `body.basis_amounts`, which
-  `ArchetypeTrajectoryRequest` does not have (since #76). No UI caller and no
-  test, so nothing noticed. Add the field (or drop the argument) and a test
-  that drives the route. Build log 0.5.5, Notes.
 
 ### Waiting
 
@@ -65,5 +60,11 @@ deleting it in the PR that resolves it.
   (GitHub shows the file as binary).
 - [ ] Archetype includes in Excel export and import.
 - [ ] Known limits: Material Flows ignores time-varying parameters and global
-  levers (also in `ToDo.md`); the static fleet calculation ignores learning
-  rates and milestones unless a global lever is set.
+  levers (also in `ToDo.md`); single product ignores global levers in every
+  path.
+- [ ] `EVOLUTION_FIELDS` in `core/content_hash.py` names fields
+  `MaterialEvolution` does not have (`milestone_years`, `milestone_values`,
+  `rebound_applies_to_stages`), so editing milestones does not move the BOM hash
+  and an old result shows no "content changed" warning. Fixing it moves the hash
+  of every archetype with an evolution: decide together with how to flag results
+  from before the learning-rate fix.

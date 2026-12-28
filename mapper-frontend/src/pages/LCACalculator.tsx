@@ -29,6 +29,7 @@ import {
 import { useSessionState } from '../stores/sessionStateStore'
 import { useBOMStore } from '../stores/bomStore'
 import { StageBasisSelect } from '../components/impact/StageBasisSelect'
+import { ForegroundYearNote } from '../components/impact/ForegroundYearNote'
 import { YEARS_LOCKED_TOOLTIP, focusSelectByTestId } from '../components/impact/yearsLock'
 import { ONE_YEAR_NOTE, annualStagesCountOneYear } from '../components/impact/oneYearNote'
 import { useProjectSettingsStore } from '../stores/projectSettingsStore'
@@ -1445,7 +1446,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     {computePatternInfo?.isProspective ? (
                       <>Prospective LCI: premise-generated background.</>
                     ) : (
-                      <>Static. Only BOM expressions vary by year; switch to a prospective database to see LCI evolution.</>
+                      <>Static. Only the archetype's own quantities vary by year; switch to a prospective database to see LCI evolution.</>
                     )}
                   </div>
                 </div>
@@ -1859,6 +1860,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                   <Download size={14} /> {isExporting ? 'Exporting…' : 'Export XLSX'}
                 </Button>
               </div>
+
+              <ForegroundYearNote items={arcResults} testId="lca-calculator-foreground" />
 
               {/* Sidebar + content layout */}
               <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start' }}>

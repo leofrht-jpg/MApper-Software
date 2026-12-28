@@ -128,10 +128,9 @@ class TimeBasisResolver:
     hands over archetypes it has already resolved).
 
     ``apply_evolution(arc)`` says whether the calling engine applies
-    MaterialEvolution at all for that archetype: the static fleet pipeline
-    ignores it unless the archetype carries a global lever (a pre-existing
-    rule this module must not change); the projected pipeline and Material
-    Flows always apply it.
+    MaterialEvolution at all for that archetype. Every fleet engine applies it
+    today: the static pipeline answers False only for an archetype with
+    neither an evolution nor a global lever, where there is nothing to apply.
 
     ``levers_in_play`` is passed straight to ``resolve_quantity``: True exactly
     when a parameter table was threaded in, as in the pipelines.

@@ -108,7 +108,7 @@ def stubbed(monkeypatch):
     monkeypatch.setattr("mapper.api.lca._translate_demand_to_database",
                         lambda demand, db=None: (dict(demand), []))
     monkeypatch.setattr(mc_mod, "_linked_with_amounts",
-                        lambda arc, scope, amounts, basis: [(m, 1.0) for m in mats])
+                        lambda arc, scope, amounts, basis, year=None: [(m, 1.0) for m in mats])
     monkeypatch.setattr(mc_mod, "_translation_map",
                         lambda keys, db: {k: k for k in keys})
     monkeypatch.setattr(mc_mod, "_referenced_parameters", lambda arc: set())

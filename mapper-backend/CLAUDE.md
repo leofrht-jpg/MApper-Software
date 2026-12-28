@@ -667,8 +667,17 @@ rather than "content changed", which would be a lie.
 hashed nor excluded-with-a-reason, so a new field forces the decision when it
 is added.
 
+`MaterialEvolution` follows the same rule (`EVOLUTION_FIELDS`,
+`EVOLUTION_FIELDS_WHEN_SET`, `EVOLUTION_EXCLUDED`), and its test checks both
+directions: until 0.5.6 the list named three fields the model never had, `_pick`
+read them as `None`, and editing milestones moved nothing. Those three names stay
+in the payload as null (`_EVOLUTION_LEGACY_NULLS`), because every stored hash
+contains them.
+
 #### What NOT to do
 
+- **Don't remove `_EVOLUTION_LEGACY_NULLS` as dead code.** It would move the
+  hash of every archetype with a learning rate or rebound.
 - **Don't hash resolved quantities.** Authored only, or the two hashes stop
   being independent and the attribution is gone.
 - **Don't hash `id`.** It is re-minted on every import; the round-trip test
@@ -1016,7 +1025,10 @@ with no usable registry year keeps the quantities as entered and warns.
 `flatten_root_with_amounts(..., year=None)` calls it when a year is set, and
 `year=None` is byte-identical to before. Results carry `foreground_year` and
 `evolving_materials`; `evolving_materials is None` means NOT RECORDED (a result
-from before the fix), never "none".
+from before the fix), never "none". That missing field is the marker of the
+"run it again" notice (`PredatesEvolutionNote`), so every single-product result
+type must keep recording it, contribution analysis included. The version stamp
+cannot do it: builds between releases report the old version.
 
 #### What NOT to do
 

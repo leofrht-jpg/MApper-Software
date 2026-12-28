@@ -76,3 +76,13 @@ def test_the_conftest_clears_the_parameter_registry():
     assert text.count("_tables.clear()") >= 2, (
         "the registry must be cleared on BOTH setup and teardown"
     )
+
+
+@pytest.mark.skipif(not WORKFLOW.exists(), reason=f"workflow not found at {WORKFLOW}")
+def test_a_push_to_main_is_never_cancelled_by_the_next_one():
+    """Two PRs merged minutes apart: the first commit on main must finish CI.
+    The group must be unique per run outside pull requests, because a shared
+    group drops waiting runs even with cancel-in-progress off."""
+    block = WORKFLOW.read_text(encoding="utf-8").split("\nconcurrency:\n", 1)[1].split("\njobs:", 1)[0]
+    assert "github.event_name == 'pull_request' && github.ref || github.run_id" in block
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in block

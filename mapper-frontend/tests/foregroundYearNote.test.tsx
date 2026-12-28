@@ -64,6 +64,47 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+const PRO = 'ei_premise_remind_SSP1-NPi_2040'
+
+describe('a result from before learning rates were applied', () => {
+  const evolves = (n: number | undefined) => useBOMStore.setState({
+    archetypes: useBOMStore.getState().archetypes.map((a) => ({ ...a, evolving_materials: n })) } as never)
+  // A result stored before the fix has neither field.
+  const old = (over: Partial<ArchetypeLCACalculateResult> = {}) => {
+    const r = res({ compute_database: PRO, ...over })
+    delete r.evolving_materials
+    delete r.foreground_year
+    return r
+  }
+  const shown = () => document.querySelectorAll('[data-code="result_predates_evolution_fix"]').length
+
+  it('shows one notice for a prospective run of an archetype that changes over time', () => {
+    evolves(2)
+    render(<ForegroundYearNote items={[old(), old()]} />)
+    expect(shown()).toBe(1)
+    expect(document.body.textContent).toContain('earlier version that did not apply learning rates, milestones or rebound')
+  })
+
+  it.each([
+    ['the archetype has none', 0, old()],
+    ['the run had no year', 2, old({ compute_database: null })],
+    ['the run was static, with a named database', 2, old({ compute_database: 'ei' })],
+    ['the result records them', 2, res({ compute_database: PRO, foreground_year: 2040, evolving_materials: 2 })],
+    ['the result records that there are none', 2, res({ compute_database: PRO, foreground_year: 2040, evolving_materials: 0 })],
+    ['the archetype is gone', 2, old({ archetype_id: 'deleted' })],
+  ])('says nothing when %s', (_why, n, item) => {
+    evolves(n)
+    render(<ForegroundYearNote items={[item]} />)
+    expect(shown()).toBe(0)
+  })
+
+  it('a static contribution result for a chosen year is one of them', () => {
+    evolves(2)
+    render(<ForegroundYearNote items={[{ archetype_id: 'a1', archetype_name: 'Bike', compute_database: 'ei', chosen_year: 2040 }]} />)
+    expect(shown()).toBe(1)
+  })
+})
+
 describe('ForegroundYearNote', () => {
   it('names the year when one was applied, with no warning', () => {
     render(<ForegroundYearNote items={[res({ foreground_year: 2040 })]} />)

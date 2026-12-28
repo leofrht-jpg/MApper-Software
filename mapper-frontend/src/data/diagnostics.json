@@ -789,6 +789,26 @@
     "origin": "backend",
     "surface": "prospective-links"
   },
+  "calculator_selection_changed": {
+    "title": "Result from another selection",
+    "summary": "Calculated {value}, not with the current selection",
+    "cause": "The database or year was changed after this result was calculated.",
+    "fix": "Calculate again to use the current selection, or switch the selection back.",
+    "severity": "warning",
+    "anchor": "diag-calculator-selection-changed",
+    "origin": "frontend",
+    "surface": "lca-calculator"
+  },
+  "result_predates_evolution_fix": {
+    "title": "Result from before learning rates were applied",
+    "summary": "Learning rates, milestones and rebound were not applied; run it again",
+    "cause": "This result was computed with an earlier version that did not apply learning rates, milestones or rebound in this kind of run.",
+    "fix": "Run it again.",
+    "severity": "warning",
+    "anchor": "diag-result-predates-evolution-fix",
+    "origin": "frontend",
+    "surface": "foreground-year"
+  },
   "foreground_as_entered": {
     "title": "Quantities that change over time used as entered",
     "summary": "{value} {name} over time; a static run uses the quantities as entered",

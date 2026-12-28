@@ -12,6 +12,7 @@ import {
   ChevronDown, ChevronRight, Download, Info, Loader2, X,
 } from 'lucide-react'
 import { SearchInput } from '../ui/SearchInput'
+import { shortenComputeDatabaseLabel } from './DatabaseSelector'
 import { LinkTranslationNote, linkFallbackTotals } from '../impact/LinkTranslationNote'
 import { Button } from '../ui/Button'
 import { CollapsibleCard } from '../ui/CollapsibleCard'
@@ -51,20 +52,6 @@ interface Props {
    *  the same time, so we relabel both to disambiguate. */
   nestedInMultiYear?: boolean
 }
-
-/** Compress a fully-qualified prospective DB name like
- *  ``ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030`` into a
- *  human-friendly tag (``REMIND SSP2-PkBudg1150 · 2030``) for the result
- *  metadata line. The full name stays available as the element's tooltip. */
-function shortenComputeDatabaseLabel(name: string, fallbackYear: number | null): string {
-  const m = name.match(/_premise_([a-z0-9-]+)_(.+?)(?:_(\d{4}))?$/i)
-  if (!m) return name
-  const iam = m[1].toUpperCase()
-  const ssp = m[2].toUpperCase()
-  const year = m[3] ?? (fallbackYear != null ? String(fallbackYear) : null)
-  return year ? `${iam} ${ssp} · ${year}` : `${iam} ${ssp}`
-}
-
 
 export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown, nestedInMultiYear = false }: Props) {
   const isArchetype = result.target_type === 'archetype'

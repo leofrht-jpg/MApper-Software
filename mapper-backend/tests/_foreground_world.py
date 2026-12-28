@@ -84,19 +84,22 @@ def archetype(aid: str, *mats: BOMNode, **kw) -> Archetype:
         unit="unit", scope="inflows", children=list(mats))], **kw)
 
 
-def _db(name: str) -> dict:
+def _db(name: str, co2: float = 1.0) -> dict:
     return {(name, c): {
         "name": f"{c} activity", "unit": "kilogram", "location": "GLO", "type": "process",
         "reference product": f"{c} product",
         "exchanges": [
             {"input": (name, c), "amount": 1.0, "type": "production"},
-            {"input": (BIO, "co2"), "amount": 1.0, "type": "biosphere"},
+            {"input": (BIO, "co2"), "amount": co2, "type": "biosphere"},
             {"input": (BIO, "so2"), "amount": 0.5, "type": "biosphere"},
         ]} for c in ("a1", "a2")}
 
 
 @contextmanager
-def world(archetypes: list[Archetype]):
+def world(archetypes: list[Archetype], co2: dict[str, float] | None = None):
+    """``co2``: kg CO2 per kg of product, by database name (1.0 where absent),
+    so a test can see WHICH database a score came from."""
+    co2 = co2 or {}
     from mapper.api import bom, lca, parameters
     from mapper.core import plca_storage
 
@@ -112,9 +115,9 @@ def world(archetypes: list[Archetype]):
         for m, flow, unit in ((GWP, "co2", "kg CO2-eq"), (ACID, "so2", "mol H+-eq")):
             bw2data.Method(m).register(unit=unit)
             bw2data.Method(m).write([((BIO, flow), 1.0)])
-        bw2data.Database(BASE).write(_db(BASE))
+        bw2data.Database(BASE).write(_db(BASE, co2.get(BASE, 1.0)))
         for y in YEARS:
-            bw2data.Database(pro(y)).write(_db(pro(y)))
+            bw2data.Database(pro(y)).write(_db(pro(y), co2.get(pro(y), 1.0)))
             plca_storage.register(project, {
                 "name": pro(y), "base_db": BASE, "iam": "remind", "ssp": "SSP2-NPi",
                 "year": y, "mode": "separate"})

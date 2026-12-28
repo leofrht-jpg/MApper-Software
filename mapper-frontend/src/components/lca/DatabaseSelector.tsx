@@ -125,11 +125,25 @@ export function buildDatabasePatterns(
   })
 }
 
+/** Compress a fully-qualified prospective DB name like
+ *  ``ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030`` into a
+ *  human-friendly tag (``REMIND SSP2-PkBudg1150 · 2030``) for the result
+ *  metadata line. The full name stays available as the element's tooltip. */
+export function shortenComputeDatabaseLabel(name: string, fallbackYear: number | null): string {
+  const m = name.match(/_premise_([a-z0-9-]+)_(.+?)(?:_(\d{4}))?$/i)
+  if (!m) return name
+  const iam = m[1].toUpperCase()
+  const ssp = m[2].toUpperCase()
+  const year = m[3] ?? (fallbackYear != null ? String(fallbackYear) : null)
+  return year ? `${iam} ${ssp} · ${year}` : `${iam} ${ssp}`
+}
+
 interface Props {
   databases: DatabaseResponse[]
-  /** Currently selected pattern (DB name for static, year-stripped for prospective). */
+  /** Currently selected pattern (DB name for static, year-stripped for
+   *  prospective). Null: as linked, each activity in its own database. */
   value: string | null
-  onChange: (pattern: string) => void
+  onChange: (pattern: string | null) => void
   disabled?: boolean
   style?: React.CSSProperties
 }
@@ -162,7 +176,7 @@ export function DatabaseSelector({ databases, value, onChange, disabled, style }
   return (
     <select
       value={value ?? ''}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value || null)}
       disabled={disabled || patterns.length === 0}
       title={fullName}
       style={{
@@ -178,7 +192,9 @@ export function DatabaseSelector({ databases, value, onChange, disabled, style }
         ...style,
       }}
     >
-      {patterns.length === 0 && <option value="">No databases available</option>}
+      <option value="">
+        {patterns.length === 0 ? 'No databases available' : 'As linked (each activity in its own database)'}
+      </option>
       {staticPatterns.length > 0 && (
         <optgroup label="Static">
           {staticPatterns.map((p) => (

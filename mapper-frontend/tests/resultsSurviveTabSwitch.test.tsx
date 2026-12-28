@@ -144,11 +144,12 @@ describe('LCA Architect, Single-product LCA', () => {
     await act(async () => { fireEvent.click(calcBtn()) })
     await waitFor(() => expect(first.container.textContent).toContain('Results'))
     const before = first.container.textContent ?? ''
-    expect(before).toMatch(/1[.,]23/)
+    // The mock scores 4321 when a database is named, and the page names its own.
+    expect(before).toMatch(/4[.,]32/)
 
     first.unmount()
     const second = render(<LCACalculator />)
-    await waitFor(() => expect(second.container.textContent).toMatch(/1[.,]23/))
+    await waitFor(() => expect(second.container.textContent).toMatch(/4[.,]32/))
     expect(client.calculateArchetypeLCA).toHaveBeenCalledTimes(1)
   })
 })

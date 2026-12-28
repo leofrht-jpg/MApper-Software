@@ -383,3 +383,72 @@ def test_hashing_never_fails_a_compute():
 
     out = hashes_for(["a"], {"a": Exploding()}, None)
     assert out == {"bom_hashes": {}, "parameter_table_hash": None}
+
+
+# ── MaterialEvolution (0.5.6) ───────────────────────────────────────────────
+
+def _evolving(**ev) -> Archetype:
+    from mapper.models.bom_schemas import EcoinventLink, MaterialEvolution
+
+    return Archetype(id="a", name="A", bom=[BOMNode(
+        id="r", name="Manufacturing", node_type="component", quantity=1.0, unit="unit", scope="inflows",
+        children=[BOMNode(
+            id="m", name="Steel", node_type="material", quantity=100.0, unit="kilogram",
+            ecoinvent_activity=EcoinventLink(database="base", code="a1", name="x"),
+            evolution=MaterialEvolution(**ev) if ev else None)])])
+
+
+#: Recorded on main at 8e50f3a, before milestones were hashed. A stored result
+#: with only a learning rate or a rebound must not start saying "changed".
+_RECORDED_BEFORE = {
+    "none": ({}, "e7f42186dc9e8b588aed611c9cef3848702029c1600eeff2b61d85b44f198238"),
+    "fixed": ({"method": "fixed"}, "e51cf27f8298a515d70830bda5c2948e6151a672a54b05d45645dac66a43a390"),
+    "learning": ({"method": "learning_rate", "learning_rate": -0.02, "base_year": 2025},
+                 "b9988fa5fe1ee6e6eb296c04ee2b7329fc3abe2acb2444afcc9ecbd9f8011a40"),
+    "rebound": ({"method": "rebound_effect", "rebound_rate": 0.01, "base_year": 2025},
+                "1a0bd676ce0e37db4a34d31f84b40dd87ef4b3068caf2560ae8c44825a49b79b"),
+}
+
+
+@pytest.mark.parametrize("kind", list(_RECORDED_BEFORE))
+def test_hashes_without_milestones_did_not_move(kind):
+    ev, recorded = _RECORDED_BEFORE[kind]
+    assert bom_hash(_evolving(**ev)) == f"bom:v1:{recorded}"
+
+
+def test_editing_a_milestone_moves_the_hash():
+    def h(*points):
+        return bom_hash(_evolving(method="milestones", milestones=[
+            {"year": y, "quantity": q} for y, q in points]))
+
+    base = h((2030, 90.0), (2050, 50.0))
+    assert base != h((2030, 90.0), (2050, 40.0))   # a quantity
+    assert base != h((2030, 90.0), (2045, 50.0))   # a year
+    assert base != h((2030, 90.0))                 # one fewer
+    # Same milestones in another order interpolate to the same quantities.
+    assert base == h((2050, 50.0), (2030, 90.0))
+
+
+def test_the_stages_of_a_rebound_do_not_move_the_hash():
+    ev = {"method": "rebound_effect", "rebound_rate": 0.01, "base_year": 2025}
+    assert bom_hash(_evolving(**ev, applies_to_stages=["Use Phase"])) == bom_hash(_evolving(**ev))
+
+
+def test_every_evolution_field_is_decided_and_exists():
+    """Both directions: ``_pick`` reads a wrong name as None without a word,
+    which is how milestones went unhashed."""
+    from mapper.core import content_hash as ch
+    from mapper.models.bom_schemas import MaterialEvolution
+
+    fields = set(MaterialEvolution.model_fields)
+    decided = set(ch.EVOLUTION_FIELDS) | set(ch.EVOLUTION_FIELDS_WHEN_SET) | set(ch.EVOLUTION_EXCLUDED)
+    assert decided == fields, {"undecided": fields - decided, "no such field": decided - fields}
+    for name, why in ch.EVOLUTION_EXCLUDED.items():
+        assert isinstance(why, str) and len(why) > 20, name
+
+
+@pytest.mark.parametrize("hashed,model", [
+    (set(BOM_NODE_FIELDS) | set(BOM_NODE_FIELDS_WHEN_SET), BOMNode),
+    (set(PARAM_FIELDS) | set(PARAM_FIELDS_WHEN_SET), Parameter)])
+def test_every_hashed_name_is_a_real_field(hashed, model):
+    assert not hashed - set(model.model_fields)

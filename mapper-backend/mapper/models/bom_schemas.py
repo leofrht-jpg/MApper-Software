@@ -381,6 +381,9 @@ class ArchetypeSummary(BaseModel):
     includes_count: int = 0
     included_by_count: int = 0
     dangling_includes: int = 0
+    # Materials whose quantity changes over time (learning rate, milestones,
+    # rebound), those of included archetypes too.
+    evolving_materials: int = 0
 
 
 class ArchetypeCreate(BaseModel):

@@ -331,6 +331,17 @@ async def create_archetype(body: ArchetypeCreate) -> Archetype:
     return arc
 
 
+def _evolving_with_includes(arc: Archetype, registry: dict[str, Archetype]) -> int:
+    from mapper.core.bom_engine import ArchetypeCompositionError, splice_includes
+    from mapper.core.foreground_year import count_evolving
+
+    try:
+        return count_evolving(splice_includes(arc, registry).bom)
+    except ArchetypeCompositionError:
+        # A missing or circular include must not take the list down.
+        return count_evolving(arc.bom)
+
+
 @router.get("/bom/archetypes", response_model=list[ArchetypeSummary])
 async def list_archetypes() -> list[ArchetypeSummary]:
     archetypes = _proj_archetypes()
@@ -348,6 +359,7 @@ async def list_archetypes() -> list[ArchetypeSummary]:
         row["includes_count"] = len(arc.includes or [])
         row["included_by_count"] = used_by.get(arc.id or "", 0)
         row["dangling_includes"] = dangling
+        row["evolving_materials"] = _evolving_with_includes(arc, archetypes)
         out.append(ArchetypeSummary(**row))
     return out
 

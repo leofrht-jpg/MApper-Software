@@ -288,6 +288,9 @@ class ActivityDemandItem(BaseModel):
 class ActivityLCARequest(BaseModel):
     activities: list[ActivityDemandItem]
     methods: list[list[str]]
+    #: Database to compute against, translated like every other route. None:
+    #: each activity runs in its own database.
+    compute_database: str | None = None
 
 
 class ActivityContribution(BaseModel):
@@ -322,6 +325,12 @@ class ActivityLCAResult(BaseModel):
     #: shipped -- a builder writes "not recorded", NEVER today's date.
     computed_at: str | None = None          # ISO-8601 UTC
     mapper_version: str | None = None
+    #: Database the scores were computed against (None: each activity's own).
+    compute_database: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    #: How the activities were found in ``compute_database``
+    #: (core/prospective_links.py). Empty when none had to be translated.
+    link_translation: list[LinkTranslationSummary] = Field(default_factory=list)
 
 
 # ── Archetype LCA Calculator ────────────────────────────────────────────────
@@ -1188,6 +1197,9 @@ class ContributionAnalysisResult(BaseModel):
     #: Year the archetype's quantities were resolved at (learning rate,
     #: milestones, rebound, keyframed parameters). None = as entered.
     foreground_year: int | None = None
+    #: Materials in scope whose quantity changes over time. None = an activity
+    #: target, or not recorded: a result from before 0.5.6 may have ignored them.
+    evolving_materials: int | None = None
     # Database the result was computed against (None when the request didn't
     # specify one — e.g. archetype targets that compute through whichever
     # databases the BOM activities point to).

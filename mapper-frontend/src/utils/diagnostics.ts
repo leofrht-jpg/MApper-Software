@@ -39,6 +39,7 @@ export type DiagnosticSurface =
   | 'database-explorer'
   | 'prospective-links'
   | 'foreground-year'
+  | 'lca-calculator'
   | 'help-only'
 
 export const DIAGNOSTICS = registry as Record<string, DiagnosticEntry>

@@ -552,3 +552,29 @@ def test_a_result_stored_before_this_says_not_recorded(client):
     old.pop("foreground_year"), old.pop("evolving_materials")
     assert _foreground_cells(client.post("/api/lca/export-archetype", json={"results": [old]})) == \
         ["not recorded"]
+
+
+# ── The marker that tells an old result from a new one ──────────────────────
+
+def test_a_contribution_result_records_the_evolving_materials(client):
+    """None means computed before 0.5.6, so a new result never leaves it None."""
+    for aid, n in (("rate", 1), ("flat", 0)):
+        for db in (None, pro(2040)):
+            assert _contribution(client, aid, compute_database=db)["evolving_materials"] == n
+            # The second call is served from the cache and says the same.
+            assert _contribution(client, aid, compute_database=db)["evolving_materials"] == n
+    act = _ok(client.post("/api/lca/contribution-analysis", json={
+        "target_type": "activity", "database": W.BASE, "code": "a1", "method": list(GWP)}))
+    assert act["evolving_materials"] is None  # an activity has no quantities to evolve
+
+
+def test_the_archetype_list_says_which_archetypes_evolve():
+    from mapper.main import app
+    from mapper.models.bom_schemas import ArchetypeInclude
+
+    child = archetype("child", material(evolution=learning()))
+    parent = archetype("parent", material(name="Own"), includes=[
+        ArchetypeInclude(archetype_id="child", quantity=1.0)])
+    with W.world([child, parent, archetype("flat", material())]):
+        rows = {a["id"]: a["evolving_materials"] for a in _ok(TestClient(app).get("/api/bom/archetypes"))}
+    assert rows == {"child": 1, "parent": 1, "flat": 0}

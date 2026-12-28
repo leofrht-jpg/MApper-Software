@@ -125,6 +125,28 @@ export function buildDatabasePatterns(
   })
 }
 
+/** Compress a fully-qualified prospective DB name like
+ *  ``ecoinvent-3.10-cutoff_premise_remind_ssp2-pkbudg1150_2030`` into a
+ *  human-friendly tag (``REMIND SSP2-PkBudg1150 · 2030``) for the result
+ *  metadata line. The full name stays available as the element's tooltip. */
+export function shortenComputeDatabaseLabel(name: string, fallbackYear: number | null): string {
+  const m = name.match(/_premise_([a-z0-9-]+)_(.+?)(?:_(\d{4}))?$/i)
+  if (!m) return name
+  const iam = m[1].toUpperCase()
+  const ssp = m[2].toUpperCase()
+  const year = m[3] ?? (fallbackYear != null ? String(fallbackYear) : null)
+  return year ? `${iam} ${ssp} · ${year}` : `${iam} ${ssp}`
+}
+
+/** The database a page starts with: the static technosphere database with the
+ *  most activities. Not the first one listed: a small helper database can come
+ *  first, and it holds none of the activities a product links to. */
+export function defaultComputePattern(databases: DatabaseResponse[]): string | null {
+  const statics = databases.filter((d) => !d.is_prospective && !d.name.toLowerCase().includes('biosphere'))
+  return statics.reduce<DatabaseResponse | null>(
+    (best, d) => (best === null || (d.records ?? 0) > (best.records ?? 0) ? d : best), null)?.name ?? null
+}
+
 interface Props {
   databases: DatabaseResponse[]
   /** Currently selected pattern (DB name for static, year-stripped for prospective). */

@@ -257,6 +257,7 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
         raise HTTPException(status_code=400, detail="At least one activity is required")
     if not body.methods:
         raise HTTPException(status_code=400, detail="At least one method is required")
+    refuse_superstructure_database(body.compute_database)
 
     # Validate all activities exist and are technosphere
     activity_meta: dict[tuple[str, str], dict] = {}
@@ -289,16 +290,19 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
         key = (item.database, item.code)
         total_demand[key] = total_demand.get(key, 0.0) + item.amount
 
+    key_map, translated_demand, warnings, link_translation = _translate_with_map(
+        total_demand, body.compute_database, _new_translator())
+
     runner = PersistentLCARunner()
 
     try:
         # Total scores — 1 factorization + method switches
-        total_scores = runner(total_demand, method_tuples)
+        total_scores = runner(translated_demand, method_tuples)
 
         # Per-activity scores — reuses UMFPACK factorization
         activity_scores: dict[tuple[str, str], dict[tuple, float]] = {}
         for act_key, act_amount in total_demand.items():
-            single = {act_key: act_amount}
+            single = {key_map[act_key]: act_amount}
             scores = runner(single, method_tuples)
             activity_scores[act_key] = {mt: sc for mt, (sc, _u) in scores.items()}
     except Exception as e:
@@ -343,6 +347,8 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
     return ActivityLCAResult(
         results=results, elapsed_seconds=elapsed, coverage_gaps=gaps, **_run_stamp(),
         authored_uncertainty=_uncertainty_notes(total_demand.keys(), bw2data.projects.current),
+        compute_database=body.compute_database,
+        warnings=warnings, link_translation=link_translation,
     )
 
 
@@ -691,37 +697,9 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     method_tuples = bundle.method_tuples
     total_demand = bundle.total_demand
 
-    # Build a source→translated key map. Each source (db, code) pair gets
-    # mapped once via `_translate_demand_to_database`, which emits any
-    # missing-activity warnings. The map drives both the aggregate runner
-    # call and the per-material contribution share loop below.
-    translation_map: dict[tuple[str, str], tuple[str, str]] = {}
-    warnings: list[str] = []
-    link_translation: list[dict] = []
-    if body.compute_database:
-        translator = _new_translator(linked)
-        single_keys = {k: 1.0 for k in total_demand.keys()}
-        # The whole demand first: the guard and the summary line see every link.
-        translated_singles, warnings = _translate_demand_to_database(
-            single_keys, body.compute_database, translator=translator)
-        # `_translate_demand_to_database` aggregates by translated key. To
-        # recover the source→translated correspondence, iterate per key with
-        # the SAME translator (its caches answer) and no guard.
-        for src_key in total_demand.keys():
-            one, _ = _translate_demand_to_database(
-                {src_key: 1.0}, body.compute_database, translator=translator, guard=False)
-            translation_map[src_key] = next(iter(one.keys()))
-        del translated_singles  # bulk-translated set used only for warning emission
-        link_translation = translator.summaries()
-    else:
-        for src_key in total_demand.keys():
-            translation_map[src_key] = src_key
-
-    # Aggregate translated demand for the totals run.
-    translated_demand: dict[tuple[str, str], float] = {}
-    for src_key, amount in total_demand.items():
-        tkey = translation_map[src_key]
-        translated_demand[tkey] = translated_demand.get(tkey, 0.0) + amount
+    # The key map drives both the totals run and the per-material share loop.
+    translation_map, translated_demand, warnings, link_translation = _translate_with_map(
+        total_demand, body.compute_database, _new_translator(linked))
 
     runner = PersistentLCARunner()
 
@@ -1090,6 +1068,7 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
         rows.append(("Stages", ", ".join(d.stages_included)))
         rows.append(("Elapsed (s)", d.elapsed_seconds))
         rows.append(("Foreground quantities", foreground_text(d.foreground_year, d.evolving_materials)))
+        rows.append(("Background database", d.compute_database or "as linked in the archetype"))
         rows.append(("Indicators", len(d.results)))
         for r in d.results:
             rows.append(("  Method", " › ".join(r.method)))
@@ -1271,6 +1250,30 @@ def _translate_demand_to_database(
     return translated, []
 
 
+def _translate_with_map(
+    demand: dict[tuple[str, str], float], compute_database: str | None, translator: Any,
+) -> tuple[dict[tuple[str, str], tuple[str, str]], dict[tuple[str, str], float], list[str], list[dict]]:
+    """``(source key -> key used, translated demand, warnings, link summaries)``.
+
+    For the calculators, which score the whole demand AND each source key.
+    """
+    if not compute_database:
+        return {k: k for k in demand}, demand, [], []
+    # The whole demand first: the guard and the summary line see every link.
+    _, warnings = _translate_demand_to_database(
+        dict.fromkeys(demand, 1.0), compute_database, translator=translator)
+    # Translation aggregates by translated key, so the source -> used pairs come
+    # from one call per key with the SAME translator (its caches answer).
+    key_map: dict[tuple[str, str], tuple[str, str]] = {}
+    translated: dict[tuple[str, str], float] = {}
+    for src_key, amount in demand.items():
+        one, _ = _translate_demand_to_database(
+            {src_key: 1.0}, compute_database, translator=translator, guard=False)
+        key_map[src_key] = next(iter(one))
+        translated[key_map[src_key]] = translated.get(key_map[src_key], 0.0) + amount
+    return key_map, translated, warnings, translator.summaries()
+
+
 def _build_archetype_demand(
     archetype_id: str,
     scope: str,
@@ -1412,6 +1415,7 @@ def _compute_contribution_analysis(
         target_label = act.get("reference product", act.get("name", ""))
         target_descriptor: tuple = ("activity", body.database, body.code, float(body.amount))
         fy = ForegroundYear(None)
+        evolving: int | None = None
         scope = "all"
         per_stage_demand: dict[str, dict[tuple[str, str], float]] = {}
     else:
@@ -1431,6 +1435,8 @@ def _compute_contribution_analysis(
         target_descriptor = ("archetype", body.archetype_id, body.scope, sa_tag,
                              body.parameter_scenario, fy.year)
         scope = body.scope
+        evolving = count_evolving(filter_roots_by_scope(
+            _load_and_splice_archetype(body.archetype_id).bom, body.scope))
 
     # Apply prospective-database translation before computing or hitting the
     # cache. Warnings (e.g. fallbacks for missing keys) are surfaced on the
@@ -1648,6 +1654,7 @@ def _compute_contribution_analysis(
         scope=scope,
         year=body.year,
         foreground_year=fy.year,
+        evolving_materials=evolving,
         compute_database=body.compute_database,
         parameter_scenario=body.parameter_scenario,
         top_technosphere=ContributionsResponse(**cached["techno"]),

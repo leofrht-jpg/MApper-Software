@@ -81,9 +81,9 @@ class PlanetaryBoundary(BaseModel):
     zone_of_uncertainty: tuple[float, float] | None = None  # (lower, upper); null when SOS absent
     boundary_type: BOUNDARY_TYPE                  # "cumulative" | "flow" (structural)
     status_2023: PB_STATUS_2023 | None = None     # 2023 assessment status; null when not sourced
-    # FAIL-PROVISIONAL. Every boundary in every shipped set (Sala2020_EF,
-    # Ryberg2018_PBLCIA) is provisional: true, so the default was never
-    # exercised — but a boundary constructed in code without the flag came out
+    # FAIL-PROVISIONAL. Every boundary in every shipped set states the flag
+    # (Sala2020_EF false since its values are the published ones,
+    # Ryberg2018_PBLCIA true), so the default is never exercised — but a boundary constructed in code without the flag came out
     # silently NON-provisional, which is a fail-OPEN default on a flag whose
     # whole job is to stop an unverified number being presented as settled.
     # Defaulting True means the only way to assert "verified" is to say so.
@@ -107,6 +107,9 @@ class PlanetaryBoundary(BaseModel):
     # "commonly written AP" so the familiar handle is available without the
     # tool claiming it.
     conventional_acronym: str | None = None
+    # Display only: where THIS value comes from, when it is not the set's
+    # `source` (land use in Sala2020_EF). None = the set's source covers it.
+    source: str | None = None
 
 
 class BoundarySet(BaseModel):
@@ -121,6 +124,7 @@ class BoundarySet(BaseModel):
     source: str
     boundaries: dict[str, PlanetaryBoundary]
     computable: bool = True
+    note: str | None = None  # one line for the glossary: what a reader must know about the values
 
 
 # ── Multi-D Sharing Principles ───────────────────────────────────────────────

@@ -142,6 +142,23 @@ describe('the glossary explains the categories from the boundary records', () =>
     expect(body).toMatch(/EF defines no per-category acronyms/i)
   })
 
+  it('names the source of the set, of land use, and the EF 2.0 versus v3.1 point', () => {
+    render(<BoundaryGlossary boundarySet={SALA} onClose={() => {}} />)
+    const text = screen.getByTestId('glossary-sources').textContent ?? ''
+    expect(text).toContain('J. Environ. Manage. 269: 110686')
+    expect(text).toMatch(/Land use: .*umweltbundesamt\.de.*1\.27e13 kg soil loss/)
+    expect(text).toMatch(/EF reference package 2\.0.*EF v3\.1/)
+    expect(text).not.toMatch(/\u2014|--/)
+    // Only land use has a source of its own.
+    expect(screen.getAllByTestId(/^glossary-source-/)).toHaveLength(1)
+  })
+
+  it('a set without a note or own sources shows its source only', () => {
+    const plain = { ...SALA, note: null, boundaries: { a: { ...SALA.boundaries.acidification } } } as BoundarySet
+    render(<BoundaryGlossary boundarySet={plain} onClose={() => {}} />)
+    expect(screen.getByTestId('glossary-sources').textContent).toBe(`Source: ${SALA.source}`)
+  })
+
   it('renders nothing hardcoded when no set is loaded', () => {
     render(<BoundaryGlossary boundarySet={null} onClose={() => {}} />)
     expect(screen.getByText(/No boundary set loaded/i)).toBeTruthy()

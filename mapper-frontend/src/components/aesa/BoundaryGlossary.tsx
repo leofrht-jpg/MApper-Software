@@ -116,6 +116,21 @@ export function BoundaryGlossary({
               ))}
             </tbody>
           </table>
+          {boundarySet && (
+            <div
+              data-testid="glossary-sources"
+              style={{
+                fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.5,
+                marginTop: 12, overflowWrap: 'anywhere',
+              }}
+            >
+              <div>Source: {boundarySet.source}</div>
+              {rows.filter((b) => b.source).map((b) => (
+                <div key={b.id} data-testid={`glossary-source-${b.id}`}>{b.name}: {b.source}</div>
+              ))}
+              {boundarySet.note && <div>{boundarySet.note}</div>}
+            </div>
+          )}
           {rows.length === 0 && (
             <div style={{ fontSize: 11, color: 'var(--text-tertiary)', padding: '12px 0' }}>
               No boundary set loaded.

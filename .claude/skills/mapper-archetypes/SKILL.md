@@ -583,6 +583,10 @@ child's whole subtree. `ArchetypeInclude.quantity_expression` resolves like any
 other quantity — which is what lets a reference carry a functional-unit
 normaliser (see the acceptance case below).
 
+`ArchetypeSummary.evolving_materials` counts the spliced archetype, so a parent
+says it changes over time when only its child does. The content hash covers
+milestones since 0.5.6; `applies_to_stages` is excluded because no engine reads it.
+
 ### Cycles and depth
 
 Detected at **save time and flatten time**, and the second is not redundant:

@@ -7,17 +7,44 @@
  * Lead developer: Leonardo Ferhati
  */
 
+import { useBOMStore } from '../../stores/bomStore'
 import { Diagnostic } from '../ui/Diagnostic'
 
 /** What a result says about the year its archetype quantities were resolved at. */
 export interface ForegroundYearInfo {
+  archetype_id?: string
   archetype_name: string
   foreground_year?: number | null
   evolving_materials?: number | null
   compute_database?: string | null
+  /** A year the user chose for a static contribution run. */
+  chosen_year?: number | null
 }
 
 const materials = (n: number) => `${n} material${n === 1 ? '' : 's'}`
+
+/**
+ * One notice for results computed before learning rates, milestones and rebound
+ * reached the single-product paths (0.5.6). The marker is a missing
+ * `evolving_materials`: every result has recorded it since. Only a run that had
+ * a year (a generated database, or a chosen year) could have applied them.
+ */
+export function PredatesEvolutionNote({ items, testId = 'foreground-year' }: {
+  items: ForegroundYearInfo[]
+  testId?: string
+}) {
+  const archetypes = useBOMStore((s) => s.archetypes)
+  const affected = items.some((i) => i.evolving_materials == null
+    && ((i.compute_database ?? '').includes('_premise_') || i.chosen_year != null)
+    && (archetypes.find((a) => a.id === i.archetype_id)?.evolving_materials ?? 0) > 0)
+  return affected ? (
+    <Diagnostic
+      code="result_predates_evolution_fix"
+      data-testid={`${testId}-predates`}
+      message="This result was computed with an earlier version that did not apply learning rates, milestones or rebound. Run it again."
+    />
+  ) : null
+}
 
 /**
  * Next to a single-product result: the year the archetype's quantities were
@@ -45,6 +72,7 @@ export function ForegroundYearNote({ items, testId = 'foreground-year' }: {
           Foreground quantities at {years.join(', ')}
         </div>
       )}
+      <PredatesEvolutionNote items={items} testId={testId} />
       {asEntered.length > 0 && (yearless ? (
         <Diagnostic
           code="foreground_year_unknown"

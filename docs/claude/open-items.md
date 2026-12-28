@@ -62,9 +62,10 @@ deleting it in the PR that resolves it.
 - [ ] Known limits: Material Flows ignores time-varying parameters and global
   levers (also in `ToDo.md`); single product ignores global levers in every
   path.
-- [ ] `EVOLUTION_FIELDS` in `core/content_hash.py` names fields
-  `MaterialEvolution` does not have (`milestone_years`, `milestone_values`,
-  `rebound_applies_to_stages`), so editing milestones does not move the BOM hash
-  and an old result shows no "content changed" warning. Fixing it moves the hash
-  of every archetype with an evolution: decide together with how to flag results
-  from before the learning-rate fix.
+- [ ] The fleet Static results carry no marker telling whether they were computed
+  before learning rates were applied (0.5.6), and neither do saved AESA sessions,
+  the only results MApper keeps on disk. Neither records which archetypes it
+  used, so neither shows the "run it again" notice.
+- [ ] Impact Assessment, fleet Static: the source chip names the first static
+  database listed (`baseDbName` in `DSMImpactPanel.tsx`), which can be a helper
+  database. Label only, the numbers are right.

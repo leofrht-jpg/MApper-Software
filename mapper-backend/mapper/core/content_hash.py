@@ -104,10 +104,25 @@ BOM_NODE_EXCLUDED = {
 #: precisely because the code is the source of truth.
 BOM_LINK_FIELDS = ("database", "code")
 
-EVOLUTION_FIELDS = (
-    "method", "learning_rate", "rebound_rate", "base_year",
-    "milestone_years", "milestone_values", "rebound_applies_to_stages",
-)
+EVOLUTION_FIELDS = ("method", "learning_rate", "rebound_rate", "base_year")
+
+#: Same rule as ``BOM_NODE_FIELDS_WHEN_SET``. Milestones were not hashed until
+#: 0.5.6 (the list named fields the model does not have), so an archetype that
+#: has some reports "content changed" once against an older result.
+EVOLUTION_FIELDS_WHEN_SET = ("milestones",)
+
+EVOLUTION_EXCLUDED = {
+    "applies_to_stages": (
+        "Stored, edited and exported, but no engine reads it: a rebound applies "
+        "wherever its row is, so an edit moves no number. If a calculation ever "
+        "starts to use it, hash it when set."
+    ),
+}
+
+#: The three names that never existed on ``MaterialEvolution``. Every hash
+#: stored so far contains them as null, so they stay in the payload as null:
+#: dropping them would move the hash of every archetype with an evolution.
+_EVOLUTION_LEGACY_NULLS = ("milestone_years", "milestone_values", "rebound_applies_to_stages")
 
 PARAM_FIELDS = (
     "name",
@@ -176,6 +191,14 @@ def _pick(obj: Any, fields: tuple[str, ...]) -> dict:
 
 # ── BOM ─────────────────────────────────────────────────────────────────────
 
+def _evolution_payload(ev: Any) -> dict:
+    own = {**_pick(ev, EVOLUTION_FIELDS), **dict.fromkeys(_EVOLUTION_LEGACY_NULLS)}
+    if ev.milestones:
+        # Sorted: interpolation sorts them, so their order moves no number.
+        own["milestones"] = sorted([m.year, m.quantity] for m in ev.milestones)
+    return own
+
+
 def _node_digest(node: Any) -> str:
     """Bottom-up: hash the children first, SORT THE DIGESTS, then combine.
 
@@ -195,7 +218,7 @@ def _node_digest(node: Any) -> str:
     link = getattr(node, "ecoinvent_activity", None)
     own["link"] = _pick(link, BOM_LINK_FIELDS) if link is not None else None
     ev = getattr(node, "evolution", None)
-    own["evolution"] = _pick(ev, EVOLUTION_FIELDS) if ev is not None else None
+    own["evolution"] = _evolution_payload(ev) if ev is not None else None
     own["global_levers"] = sorted(getattr(node, "global_levers", None) or [])
     for f in BOM_NODE_FIELDS_WHEN_SET:
         val = getattr(node, f, None)

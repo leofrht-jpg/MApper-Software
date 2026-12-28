@@ -26,9 +26,9 @@ describe('registry entries are well formed', () => {
   it('has the entries (a backend code count plus the frontend-origin ones)', () => {
     expect(entries.length).toBeGreaterThan(60)
     expect(entries.filter(([, e]) => e.origin === 'frontend').map(([c]) => c).sort()).toEqual([
-      'foreground_as_entered', 'foreground_year_unknown',
+      'calculator_selection_changed', 'foreground_as_entered', 'foreground_year_unknown',
       'import_cancelled', 'import_failed', 'import_task_lost', 'lcia_file_refused', 'method_install_failed',
-      'method_install_warnings', 'prospective_links_fell_back',
+      'method_install_warnings', 'prospective_links_fell_back', 'result_predates_evolution_fix',
     ])
   })
 
@@ -58,6 +58,7 @@ const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'authored-excel' | 
   'database-explorer': 'components/databases/DatabaseImpact.tsx',
   'prospective-links': 'components/impact/LinkTranslationNote.tsx',
   'foreground-year': 'components/impact/ForegroundYearNote.tsx',
+  'lca-calculator': 'pages/LCACalculator.tsx',
 }
 
 describe('every entry is used, or is help-only', () => {

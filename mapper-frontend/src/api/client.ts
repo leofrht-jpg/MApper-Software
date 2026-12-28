@@ -557,6 +557,8 @@ export interface ArchetypeSummary {
   includes_count?: number
   included_by_count?: number
   dangling_includes?: number
+  /** Materials whose quantity changes over time, included archetypes too. */
+  evolving_materials?: number
 }
 
 export interface FlattenedMaterial {
@@ -1658,21 +1660,30 @@ export interface ActivityLCAMethodResult {
 }
 
 export interface ActivityLCAResult {
+  /** Databases the activities really ran in. Absent on results from before 0.5.6. */
+  databases_used?: string[] | null
   /** Indicators the result cannot speak for (a partial authored activity). */
   coverage_gaps?: CoverageGap[] | null
   results: ActivityLCAMethodResult[]
   elapsed_seconds: number
+  /** Database the scores were computed against. null = each activity's own. */
+  compute_database?: string | null
+  warnings?: string[]
+  /** How the activities were found in ``compute_database``. */
+  link_translation?: LinkTranslationSummary[]
 }
 
 export async function calculateActivityLCA(
   activities: ActivityDemandItem[],
   methods: string[][],
-  signal?: AbortSignal,
+  options: { computeDatabase?: string | null; signal?: AbortSignal } = {},
 ): Promise<ActivityLCAResult> {
-  return request<ActivityLCAResult>('/lca/calculate-activities', {
+  const { computeDatabase, signal } = options
+  // Coded: a refused run (prospective_db_mismatch) keeps its code.
+  return requestCoded<ActivityLCAResult>('/lca/calculate-activities', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ activities, methods }),
+    body: JSON.stringify({ activities, methods, compute_database: computeDatabase ?? null }),
     ...(signal ? { signal } : {}),
   })
 }
@@ -1725,9 +1736,13 @@ export interface LinkTranslationSummary {
   by_attributes: number
   fell_back: number
   fallbacks: LinkFallback[]
+  /** Activities now taken from `database`, by the database they were linked to. */
+  moved_from?: Record<string, number>
 }
 
 export interface ArchetypeLCACalculateResult {
+  /** Databases the activities really ran in. Absent on results from before 0.5.6. */
+  databases_used?: string[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null
@@ -1974,6 +1989,8 @@ export interface ContributionAnalysisResult {
   year: number | null
   /** Year the archetype's quantities were resolved at; null = as entered. */
   foreground_year?: number | null
+  /** Materials whose quantity changes over time. Absent = computed before 0.5.6. */
+  evolving_materials?: number | null
   // Database the result was computed against (mirrors request.compute_database).
   compute_database?: string | null
   /** Sensitivity case echoed from the request (null = Base). */

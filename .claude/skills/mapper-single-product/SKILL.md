@@ -20,6 +20,11 @@ quantities as entered. `<ForegroundYearNote>` says which, on every surface that
 shows a single-product result. The rule and its traps are in
 `mapper-backend/CLAUDE.md`, "Single product resolves its foreground at ONE year".
 
+A result without `evolving_materials` predates 0.5.6. `ForegroundYearNote` then
+shows one "run it again" notice, only if the run had a year (generated database,
+or a chosen year) and the archetype, includes counted, evolves today
+(`ArchetypeSummary.evolving_materials`).
+
 ### System-level assessment requires a SELECTED DSM — guidance helper (Patch 5AA → 5AC)
 
 System-level assessment runs on the **selected** DSM's fleet — so it can't do

@@ -395,6 +395,12 @@ class ArchetypeLCACalculateResult(BaseModel):
     # client-side without round-tripping back to the request).
     compute_database: str | None = None
     parameter_scenario: str | None = None
+    #: Year the archetype's quantities were resolved at (learning rate,
+    #: milestones, rebound, keyframed parameters). None = as entered.
+    foreground_year: int | None = None
+    #: Materials in scope whose quantity changes over time. None = not recorded:
+    #: the result predates 0.5.6 and may have ignored them.
+    evolving_materials: int | None = None
     # Non-fatal warnings from the database translation (e.g. a compute
     # database not in this project). Link fallbacks are in link_translation.
     warnings: list[str] = []
@@ -549,6 +555,12 @@ class MonteCarloResult(BaseModel):
     elapsed_seconds: float = 0.0
     compute_database: str | None = None
     parameter_scenario: str | None = None
+    #: Year the archetype's quantities were resolved at (learning rate,
+    #: milestones, rebound, keyframed parameters). None = as entered.
+    foreground_year: int | None = None
+    #: Materials in scope whose quantity changes over time. None = not recorded:
+    #: the result predates 0.5.6 and may have ignored them.
+    evolving_materials: int | None = None
     distributions: list[ArchetypeLCAMethodDistribution]
     contributors: list[VarianceContributor] = []
     #: How many foreground rows / parameters actually carried uncertainty.
@@ -681,6 +693,9 @@ class ItemDistribution(BaseModel):
     archetype_id: str
     archetype_name: str
     distributions: list[ArchetypeLCAMethodDistribution]
+    #: Materials in scope whose quantity changes over time. None = not recorded:
+    #: the result predates 0.5.6 and may have ignored them.
+    evolving_materials: int | None = None
     #: Indicators this result cannot speak for: a PARTIAL authored activity it
     #: used has no flow characterised by that method, so its contribution is
     #: unknown, not zero. An annotation -- never changes a number.
@@ -747,6 +762,9 @@ class MonteCarloMultiResult(BaseModel):
     elapsed_seconds: float = 0.0
     compute_database: str | None = None
     parameter_scenario: str | None = None
+    #: Year the archetype's quantities were resolved at (learning rate,
+    #: milestones, rebound, keyframed parameters). None = as entered.
+    foreground_year: int | None = None
     #: In the order the comparison listed them.
     items: list[ItemDistribution]
     #: Every ordered pair (i, j) with i before j in comparison order.
@@ -800,6 +818,8 @@ class ArchetypeTrajectoryRequest(BaseModel):
     stage_amounts: dict[str, float] = {}
     methods: list[list[str]]
     parameter_scenario: str | None = None
+    #: See ``ArchetypeLCACalculateRequest.basis_amounts``.
+    basis_amounts: dict[str, float] | None = None
     # Prospective trajectory: every premise DB matching this triple becomes an
     # anchor; the per-year loop spans min..max anchor year (annual step).
     base_db: str
@@ -1165,6 +1185,9 @@ class ContributionAnalysisResult(BaseModel):
     score: float
     scope: str = "all"
     year: int | None = None
+    #: Year the archetype's quantities were resolved at (learning rate,
+    #: milestones, rebound, keyframed parameters). None = as entered.
+    foreground_year: int | None = None
     # Database the result was computed against (None when the request didn't
     # specify one — e.g. archetype targets that compute through whichever
     # databases the BOM activities point to).

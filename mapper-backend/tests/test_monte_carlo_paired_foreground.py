@@ -127,7 +127,7 @@ def _install(monkeypatch, arcs, draws_by_param=None, row_draws_by_item=None):
     monkeypatch.setattr(be, "resolve_archetype_with_engine", lambda arc, eng: arc)
     monkeypatch.setattr(
         m, "_linked_with_amounts",
-        lambda arc, scope, eff, basis: [(_Mat(arc.id), 1.0)],
+        lambda arc, scope, eff, basis, year=None: [(_Mat(arc.id), 1.0)],
     )
     monkeypatch.setattr(
         m, "_aggregate",

@@ -39,6 +39,7 @@ import { useStopWaiting } from '../../hooks/useStopWaiting'
 import { ViewToggle } from './ViewToggle'
 import { MethodSelector } from './MethodSelector'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { ForegroundYearNote } from './ForegroundYearNote'
 import { LinkTranslationNote, ProspectiveMismatchNote } from './LinkTranslationNote'
 import { stageAmountsEqual } from './StageAmountsEditor'
 
@@ -772,6 +773,7 @@ export function SingleProductProjectedPanel({ archetypeId }: Props) {
               </div>
             )}
 
+            <ForegroundYearNote items={[activeRun.result]} testId="single-product-projected-foreground" />
             <LinkTranslationNote summaries={activeRun.result.link_translation} testId="single-product-projected-links" />
             <CoverageGapNote gaps={activeRun.result.coverage_gaps} testId="single-product-projected-coverage-note" />
             {/*

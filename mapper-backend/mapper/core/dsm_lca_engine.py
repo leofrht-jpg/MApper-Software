@@ -235,14 +235,13 @@ class DSMLCAPipeline:
     # ── Time basis ──────────────────────────────────────────────────────────
 
     def _applies_evolution(self, arc: Archetype) -> bool:
-        """Whether this pipeline applies MaterialEvolution to ``arc`` at all.
+        """Whether the foreground of ``arc`` needs the year-aware flatten.
 
-        The static pipeline flattens the BOM as authored and reaches the
-        year-aware flatten (which also applies evolution) only when the
-        archetype carries a global lever -- see ``_flatten``. The vintage path
-        must follow the same rule or it would introduce evolution into static
-        runs that never had it."""
-        return has_global_levers(arc.bom)
+        True when a material evolves or a node carries a global lever: the
+        projected pipeline's rule. "Static" means a static BACKGROUND. The
+        totals path (``_flatten``) and the vintage path both read this, so
+        their rows agree."""
+        return has_evolution(arc.bom) or has_global_levers(arc.bom)
 
     @property
     def _resolver(self) -> TimeBasisResolver:
@@ -321,18 +320,17 @@ class DSMLCAPipeline:
         self, archetype_id: str, year: int | None = None, scope: str = "all",
         db: str | None = None,
     ) -> list:
-        # ``db`` ignored here; the projected subclass overrides to honor
-        # MaterialEvolution per year and an explicit background db. ``year`` is
-        # ignored for the flatten itself (base = BOM static) UNLESS the table is
-        # year-varying (enters the cache key + resolution) or a node opts into a
-        # global lever (then the year-aware flatten applies the lever per year).
+        # ``db`` ignored here; the projected subclass overrides to honor an
+        # explicit background db. ``year`` enters the cache key only when it can
+        # move a quantity: a year-varying table, a MaterialEvolution or a global
+        # lever. Otherwise one flat serves every year.
         arc = self._resolved_archetype(archetype_id, year)
-        levers = has_global_levers(arc.bom)
-        y = int(year) if (year is not None and (self._year_varying or levers)) else None
+        evolves = self._applies_evolution(arc)
+        y = int(year) if (year is not None and (self._year_varying or evolves)) else None
         key = (archetype_id, scope, y)
         if key not in self._flat_cache:
-            if year is not None and levers:
-                # Lever-aware year flatten (also honours any MaterialEvolution).
+            if year is not None and evolves:
+                # Year flatten: MaterialEvolution, then global levers.
                 # `levers_in_play` is True exactly when a parameter table was
                 # threaded in, which is what makes an undefined lever an error
                 # rather than an identity. Stated, never inferred from the dict.

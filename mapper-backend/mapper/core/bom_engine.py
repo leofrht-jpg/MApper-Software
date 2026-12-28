@@ -380,6 +380,7 @@ def flatten_root_with_amounts(
     root: BOMNode,
     stage_amounts: dict[str, float],
     basis_amounts: dict[str, float] | None = None,
+    year: int | None = None,
 ) -> list[tuple[FlattenedMaterial, float]]:
     """Flatten one stage root, pairing each material with ITS OWN multiplier.
 
@@ -394,6 +395,10 @@ def flatten_root_with_amounts(
     every material takes the root's amount -- byte-identical to the
     pre-composition behaviour.
 
+    ``year`` resolves MaterialEvolution through :func:`resolve_quantity`, the
+    one implementation of that formula. ``None`` keeps every quantity as
+    entered. Global levers are NOT applied here: single product never has.
+
     Mirrors :func:`flatten_bom`'s cascade exactly; the pairing is the only
     addition.
     """
@@ -401,7 +406,8 @@ def flatten_root_with_amounts(
     out: list[tuple[FlattenedMaterial, float]] = []
 
     def walk(node: BOMNode, parent_quantity: float, path: list[str], amount: float) -> None:
-        effective = parent_quantity * float(node.quantity or 0.0)
+        quantity = float(node.quantity or 0.0) if year is None else resolve_quantity(node, year)
+        effective = parent_quantity * quantity
         if node is not root and node.basis and basis_amounts:
             override = basis_amounts.get(node.basis)
             if override is not None:

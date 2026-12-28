@@ -123,8 +123,13 @@ def _table_for(project: str | None = None) -> ParameterTable:
 
 
 def _persist(project: str, table: ParameterTable) -> None:
+    """The one place a table is written. A parameter can move any archetype's
+    quantities, so every cached archetype contribution goes with it."""
+    from mapper.api.bom import _invalidate_contribution_cache
+
     _tables[project] = table
     parameter_storage.save_parameter_table(project, table)
+    _invalidate_contribution_cache(None)
 
 
 def _now() -> str:

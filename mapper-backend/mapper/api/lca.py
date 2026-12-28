@@ -13,7 +13,7 @@ import logging
 import threading
 import time
 import uuid
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import bw2data
 
@@ -93,6 +93,7 @@ from mapper.api.cohort_export import excel_response
 from mapper.core import export_names as en
 from mapper.core.content_hash import hashes_for_ids as _content_hashes
 from mapper.core.authored_coverage import coverage_gaps as _coverage_gaps
+from mapper.core.foreground_year import ForegroundYear, count_evolving, foreground_text, foreground_year
 from mapper.core.authored_coverage import uncertainty_notes as _uncertainty_notes
 from mapper.core.coverage_export import CoverageEntry as _CE
 from mapper.core.coverage_export import finalize_coverage as _finalize_coverage
@@ -487,10 +488,14 @@ def _load_and_splice_archetype(archetype_id: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+#: Where keyframed parameters resolve in a run that has no year.
+REFERENCE_YEAR = 2025
+
+
 def _resolve_archetype_parameters(
     arc,
     parameter_scenario: str | None,
-    resolve_year: int = 2025,
+    resolve_year: int | None = None,
 ):
     """Resolve every quantity expression in the BOM. ALWAYS.
 
@@ -502,8 +507,9 @@ def _resolve_archetype_parameters(
     phase come out 727x low and cost a Battery Circularity archetype its
     per-kWh functional-unit divisor entirely.
 
-    ``resolve_year`` (default 2025) is the year at which keyframed parameters
-    resolve. Scalar parameters ignore it, so a scalar-only table is unaffected.
+    ``resolve_year`` is the year at which keyframed parameters resolve; a run
+    with no year (``None``) uses ``REFERENCE_YEAR``. Scalar parameters ignore
+    it, so a scalar-only table is unaffected.
 
     For a BOM with no expressions this is a deep copy with no substitutions, so
     results are unchanged -- verified across every archetype in the demo, Wind
@@ -521,7 +527,9 @@ def _resolve_archetype_parameters(
             detail=f"Parameter scenario '{parameter_scenario}' not found in active table",
         )
     try:
-        engine = ParameterEngine(table, scenario=parameter_scenario, year=resolve_year)
+        engine = ParameterEngine(
+            table, scenario=parameter_scenario,
+            year=REFERENCE_YEAR if resolve_year is None else resolve_year)
         return resolve_archetype_with_engine(arc, engine)
     except ParameterError as e:
         raise HTTPException(
@@ -539,7 +547,7 @@ def _build_archetype_source_demand(
     stage_amounts: dict[str, float],
     methods: list[list[str]],
     parameter_scenario: str | None,
-    resolve_year: int = 2025,
+    resolve_year: int | None = None,
     basis_amounts: dict[str, float] | None = None,
 ) -> _ArchetypeDemand:
     """Shared source-DB demand builder for the single-product archetype LCA
@@ -551,9 +559,11 @@ def _build_archetype_source_demand(
     HTTPExceptions as the inline code it replaced; the discrete path's numbers
     stay byte-identical (guarded by the existing archetype-LCA tests).
 
-    ``resolve_year`` (default 2025 = reference year) is the year at which
-    time-varying (keyframe) parameters resolve. Scalar parameters ignore it, so
-    scalar-only tables stay byte-identical regardless of ``resolve_year``."""
+    ``resolve_year`` is the year the foreground resolves at, for keyframed
+    parameters and MaterialEvolution alike; callers get it from
+    ``core.foreground_year``. ``None`` (a run with no year) keeps the quantities
+    as entered and resolves keyframes at ``REFERENCE_YEAR``. Global levers are
+    ignored here at every year."""
     from mapper.core.bom_engine import flatten_bom
 
     arc = _load_and_splice_archetype(archetype_id)
@@ -591,7 +601,9 @@ def _build_archetype_source_demand(
 
     all_materials = []
     for root in scope_roots:
-        for m, amt in flatten_root_with_amounts(root, effective_amounts, basis_amounts):
+        for m, amt in flatten_root_with_amounts(
+            root, effective_amounts, basis_amounts, year=resolve_year,
+        ):
             m._stage_amount = amt  # type: ignore[attr-defined]
             all_materials.append(m)
 
@@ -661,6 +673,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
 
     t0 = time.perf_counter()
 
+    fy = foreground_year(bw2data.projects.current, body.compute_database)
     bundle = _build_archetype_source_demand(
         archetype_id=body.archetype_id,
         scope=body.scope,
@@ -668,6 +681,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
         stage_amounts=body.stage_amounts,
         methods=body.methods,
         parameter_scenario=body.parameter_scenario,
+        resolve_year=fy.year,
         basis_amounts=body.basis_amounts,
     )
     arc = bundle.arc
@@ -801,8 +815,12 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     gaps, gap_warning = _coverage_gaps(total_demand.keys(), method_tuples, bw2data.projects.current)
     if gap_warning:
         warnings.append(gap_warning)
+    if fy.warning:
+        warnings.append(fy.warning)
 
     return ArchetypeLCACalculateResult(
+        foreground_year=fy.year,
+        evolving_materials=count_evolving(filter_roots_by_scope(arc.bom, body.scope)),
         **_run_stamp(),
         coverage_gaps=gaps,
         authored_uncertainty=_uncertainty_notes(total_demand.keys(), bw2data.projects.current),
@@ -833,7 +851,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
 
 def _trajectory_year_scores(
     *,
-    total_demand: dict[tuple[str, str], float],
+    total_demand: dict[tuple[str, str], float] | Callable[[int], dict[tuple[str, str], float]],
     method_tuples: list[tuple],
     anchors: list[tuple[str, int]],
     temporal_mode: str,
@@ -856,6 +874,11 @@ def _trajectory_year_scores(
       block == interpolate AT anchors, and the curve passes through the discrete
       single-DB values).
 
+    ``total_demand`` is one demand for every year, or a function of the
+    CALENDAR year when the foreground changes over time. Under ``interpolate``
+    only the background is blended: both anchors solve year Y's demand, as in
+    the fleet pipeline.
+
     ``runner`` is a ``MultiDBPersistentRunner`` (each anchor DB factorized once);
     ``translate`` re-keys the source demand to an anchor DB. Both are injectable
     so the logic is testable with a fake runner (no real bw2 solves). Returns
@@ -873,7 +896,7 @@ def _trajectory_year_scores(
     seen_warn: set[str] = set()
 
     def _solve_for_db(db_name: str) -> dict[tuple, tuple[float, str]]:
-        translated, warns = translate(total_demand, db_name)
+        translated, warns = translate(demand, db_name)
         for w in warns:
             if w not in seen_warn:
                 seen_warn.add(w)
@@ -882,6 +905,7 @@ def _trajectory_year_scores(
 
     out: list[tuple[int, dict[tuple, tuple[float, str]]]] = []
     for year in range(start, end + 1):
+        demand = total_demand(year) if callable(total_demand) else total_demand
         if temporal_mode == "block":
             picked = resolve_database_for_year(year, anchors)
             scores = _solve_for_db(picked[0])
@@ -920,15 +944,21 @@ def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> Ar
 
     t0 = time.perf_counter()
 
-    bundle = _build_archetype_source_demand(
-        archetype_id=body.archetype_id,
-        scope=body.scope,
-        amount=body.amount,
-        stage_amounts=body.stage_amounts,
-        methods=body.methods,
-        parameter_scenario=body.parameter_scenario,
-        basis_amounts=body.basis_amounts,
-    )
+    def _bundle_at(year: int | None) -> _ArchetypeDemand:
+        return _build_archetype_source_demand(
+            archetype_id=body.archetype_id,
+            scope=body.scope,
+            amount=body.amount,
+            stage_amounts=body.stage_amounts,
+            methods=body.methods,
+            parameter_scenario=body.parameter_scenario,
+            resolve_year=year,
+            basis_amounts=body.basis_amounts,
+        )
+
+    # Validates the request and gives what does not depend on the year (links,
+    # methods, name). The demand is rebuilt for every year in the loop.
+    bundle = _bundle_at(None)
 
     project = bw2data.projects.current
     anchors = plca_storage.resolve_prospective_dbs(
@@ -955,7 +985,7 @@ def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> Ar
     try:
         runner = MultiDBPersistentRunner()
         per_year, solve_warnings = _trajectory_year_scores(
-            total_demand=bundle.total_demand,
+            total_demand=lambda year: _bundle_at(year).total_demand,
             method_tuples=bundle.method_tuples,
             anchors=anchors,
             temporal_mode=body.temporal_mode,
@@ -1059,6 +1089,7 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
         rows.append(("Amount", d.amount))
         rows.append(("Stages", ", ".join(d.stages_included)))
         rows.append(("Elapsed (s)", d.elapsed_seconds))
+        rows.append(("Foreground quantities", foreground_text(d.foreground_year, d.evolving_materials)))
         rows.append(("Indicators", len(d.results)))
         for r in d.results:
             rows.append(("  Method", " › ".join(r.method)))
@@ -1245,7 +1276,7 @@ def _build_archetype_demand(
     scope: str,
     stage_amounts: dict[str, float] | None,
     parameter_scenario: str | None = None,
-    resolve_year: int = 2025,
+    resolve_year: int | None = None,
 ) -> tuple[
     dict[tuple[str, str], float],
     str,
@@ -1261,8 +1292,13 @@ def _build_archetype_demand(
     breakdown via cheap ``redo_lci`` calls on the same factorized matrix.
     The aggregated ``combined_demand`` equals the union of these stage
     demands and is what the main LCA solves against.
+
+    ``resolve_year`` as in ``_build_archetype_source_demand``.
     """
-    from mapper.core.bom_engine import flatten_bom
+    from mapper.core.bom_engine import flatten_bom, flatten_bom_for_year
+
+    def _flat(root):
+        return flatten_bom(root) if resolve_year is None else flatten_bom_for_year(root, resolve_year)
 
     # Same preparation as the single-product builder, through the SAME two
     # helpers. This builder previously did neither: it never spliced composed
@@ -1291,12 +1327,12 @@ def _build_archetype_demand(
     # Same refusal as the single-product builder. Contribution analysis is a
     # SEPARATE demand builder; leaving it filtering would keep one silent-drop
     # path open behind a guard that looks closed.
-    _all_flat = [m for root in scope_roots for m in flatten_bom(root)]
+    _all_flat = [m for root in scope_roots for m in _flat(root)]
     _refuse_on_unlinked(arc.name, _all_flat, scope)
     _refuse_on_biosphere_link(arc.name, _all_flat, scope)
     _refuse_on_unit_mismatch(arc.name, _all_flat, scope)
     for root in scope_roots:
-        flat = flatten_bom(root)
+        flat = _flat(root)
         mult = eff.get(root.name, 1.0)
         stage_demand: dict[tuple[str, str], float] = {}
         for m in flat:
@@ -1334,6 +1370,7 @@ def _compute_contribution_analysis(
     body: ContributionAnalysisRequest,
     *,
     runner: PersistentLCARunner | None = None,
+    own_year: int | None = None,
 ) -> ContributionAnalysisResult:
     """Synchronous core of the contribution-analysis endpoint. Reused by the
     multi-year endpoint, which loops over per-year requests in a worker
@@ -1345,6 +1382,9 @@ def _compute_contribution_analysis(
     static mode, or as fallback in projected mode where the DB changes
     per year, the runner still saves the duplicate tree-builder factorization).
     When ``None``, a fresh runner is built locally.
+
+    ``own_year`` (multi-year runs): the foreground resolves at this year,
+    whatever the database. Without it, ``core.foreground_year`` decides.
     """
     t0 = time.perf_counter()
 
@@ -1371,21 +1411,25 @@ def _compute_contribution_analysis(
         demand: dict[tuple[str, str], float] = {(body.database, body.code): float(body.amount)}
         target_label = act.get("reference product", act.get("name", ""))
         target_descriptor: tuple = ("activity", body.database, body.code, float(body.amount))
+        fy = ForegroundYear(None)
         scope = "all"
         per_stage_demand: dict[str, dict[tuple[str, str], float]] = {}
     else:
         if not body.archetype_id:
             raise HTTPException(status_code=400, detail="archetype_id is required for archetype target")
+        fy = (ForegroundYear(own_year) if own_year is not None
+              else foreground_year(bw2data.projects.current, body.compute_database, body.year))
         demand, target_label, _stages, per_stage_demand = _build_archetype_demand(
             body.archetype_id, body.scope, body.stage_amounts,
-            body.parameter_scenario,
+            body.parameter_scenario, fy.year,
         )
         sa_tag = tuple(sorted((body.stage_amounts or {}).items()))
         # The scenario is part of the target's IDENTITY, not a display tag:
         # two scenarios resolve the same BOM to different quantities, so
         # omitting it here would serve one scenario's result for another.
+        # So is the foreground year.
         target_descriptor = ("archetype", body.archetype_id, body.scope, sa_tag,
-                             body.parameter_scenario)
+                             body.parameter_scenario, fy.year)
         scope = body.scope
 
     # Apply prospective-database translation before computing or hitting the
@@ -1581,6 +1625,8 @@ def _compute_contribution_analysis(
     gaps, gap_warning = _coverage_gaps(source_keys, [method_tuple], bw2data.projects.current)
     if gap_warning:
         translation_warnings = [*translation_warnings, gap_warning]
+    if fy.warning:
+        translation_warnings = [*translation_warnings, fy.warning]
 
     # The time shown with a result is the wall time of the run that PRODUCED it: this whole call
     # (demand, matrices, factorisation, solves, attribution, tree). It is stored with the cache entry,
@@ -1601,6 +1647,7 @@ def _compute_contribution_analysis(
         score=cached["score"],
         scope=scope,
         year=body.year,
+        foreground_year=fy.year,
         compute_database=body.compute_database,
         parameter_scenario=body.parameter_scenario,
         top_technosphere=ContributionsResponse(**cached["techno"]),
@@ -1883,7 +1930,7 @@ async def start_multi_year_contribution(
                 )
                 t_year = time.perf_counter()
                 per_year[year] = _compute_contribution_analysis(
-                    per_year_body, runner=shared_runner
+                    per_year_body, runner=shared_runner, own_year=year,
                 )
                 yr_elapsed = time.perf_counter() - t_year
                 per_year_elapsed[year] = yr_elapsed
@@ -2063,6 +2110,8 @@ def _build_contribution_workbook(result: ContributionAnalysisResult):
     ws.append(["Cutoff", result.cutoff])
     ws.append(["Max depth", result.max_depth])
     ws.append(["Elapsed (s)", result.elapsed_seconds])
+    if result.foreground_year is not None:
+        ws.append(["Foreground quantities", f"at {result.foreground_year}"])
     _auto_width(ws)
 
     # Sheet 2: Top Technosphere
@@ -2253,6 +2302,8 @@ def _build_multi_year_workbook(result: MultiYearContributionResult):
         ws_y.append(["Score", per.score])
         ws_y.append(["Unit", per.method_unit])
         ws_y.append(["Database", per.compute_database or "—"])
+        if per.foreground_year is not None:
+            ws_y.append(["Foreground quantities", f"at {per.foreground_year}"])
         ws_y.append([])
         ws_y.append(["Top technosphere"])
         ws_y.append(["Activity", "Location", "Key", "Impact", "Unit", "%"])

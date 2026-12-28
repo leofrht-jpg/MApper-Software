@@ -43,6 +43,24 @@ Translating the links moves only the background. The archetype's own quantities
 resolve at the database's registry year (`core/foreground_year.py`); without one
 they stay as entered, with a warning.
 
+### The LCA Calculator sends its selected database (0.5.6)
+
+Until 0.5.6 the page sent `compute_database` for the contribution tree only, so
+the score was static under a prospective label. Now `/lca/calculate-archetype`
+and `/lca/calculate-activities` both get it, and both translate through
+`_translate_with_map` (one shared translator, guard on the whole demand).
+`tests/test_calculator_compute_database.py` asserts score == tree over database x
+learning rate x indicator, in a world where each database has its own factor.
+
+- A STATIC database that is not the linked one is translated too: found by code,
+  else by name, product and location; not found, the link stays in its own
+  database; more than half not found, 422. There is no base then
+  (`summary.base_database is None`), so the message does not say "regenerate".
+- The page preselects the LARGEST static database (`defaultComputePattern`).
+  The first one listed can be `mapper-tailpipe`, which would refuse every run.
+- The page reads the shown database off the RESULT, never the live selection.
+- No database (`None`) computes each link in its own database, as before.
+
 ### premise 2.5.2 re-codes every dataset: translation by attributes
 
 premise 2.5.2 (MApper 0.5.2 and later) gives EVERY dataset a new random code on every

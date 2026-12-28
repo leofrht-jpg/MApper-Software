@@ -486,6 +486,8 @@ must keep working unchanged):
   `DemandEntry`.
 - A new local `searchedActivities: ActivitySummary[]` state holds
   the debounced backend search results, fed via `onSearchChange`.
+- The activities are scored in the page's selected database (0.5.6), not in the
+  one they were picked from; multi-item activities keep their own per item.
 - Biosphere-flow rejection (the methodological-correctness check
   for "functional unit must be technosphere") preserved
   unchanged inside `handleSelectorAddItem`.

@@ -964,18 +964,19 @@ fingerprinted unchanged.
   passes them.
 - **A cohort total the by-age dict does not cover** (an old stored result)
   resolves at the calendar year with a warning asking for a re-run.
-- **The static pipeline still ignores MaterialEvolution unless the archetype
-  has a global lever** (pre-existing; `_flatten` reaches the year-aware
-  flatten only with levers). The resolver follows the same rule through
-  `_applies_evolution`, so a static run of a learning-rate end-of-life row
-  stays as it was. The projected pipeline and Material Flows apply evolution.
+- **Every fleet engine applies MaterialEvolution.** The static pipeline did so
+  only when the archetype also had a global lever, until the 0.5.6 fix; its
+  `_applies_evolution` is now `has_evolution or has_global_levers`, and
+  `_flatten` uses that same test for the year in its cache key, so vintage rows
+  and the flatten cannot disagree. Archetypes with neither stay byte-identical.
 - **Material Flows still ignores keyframes and levers** (pre-existing: its
   caller resolves archetypes once at `year=None` and threads no table). It
   applies the vintage rule to what it does resolve per year, evolution, and
   agrees with the projected pipeline on that
   (`test_material_flows_and_the_fleet_pipeline_report_the_same_quantities`).
   With a keyframed parameter the two engines disagree as they did before.
-- **Single-product runs have no age** and are untouched.
+- **Single-product runs have no age**: they resolve at ONE year, see the next
+  section.
 - `time_basis` is hashed only WHEN SET (`BOM_NODE_FIELDS_WHEN_SET`,
   `PARAM_FIELDS_WHEN_SET`), so no stored hash moved.
 
@@ -995,6 +996,39 @@ fingerprinted unchanged.
 - **Don't compare a stored float result across platforms byte for byte.**
   Compare in-process against a reference computed on the same machine.
 - **Don't silently fall back to calendar for a subsystem.** Warn per row.
+
+## Single product resolves its foreground at ONE year (`core/foreground_year.py`)
+
+Learning rates, milestones, rebound and keyframed parameters need a year. Every
+single-product path (single, multi-item, trajectory, contribution, Monte Carlo)
+gets it from one helper, `foreground_year(project, compute_database, chosen)`:
+
+1. the prospective database's year, from the pLCA registry, never parsed from
+   its name;
+2. else the year the user chose (single-year contribution);
+3. else `None`: quantities as entered, keyframes at `REFERENCE_YEAR`.
+
+Multi-year contribution and the trajectory resolve each year at its OWN calendar
+year; in interpolate mode only the background is blended. A prospective database
+with no usable registry year keeps the quantities as entered and warns.
+
+`resolve_quantity` stays the only implementation of the formula:
+`flatten_root_with_amounts(..., year=None)` calls it when a year is set, and
+`year=None` is byte-identical to before. Results carry `foreground_year` and
+`evolving_materials`; `evolving_materials is None` means NOT RECORDED (a result
+from before the fix), never "none".
+
+#### What NOT to do
+
+- **Don't add a single-product path that flattens without passing the year.**
+  That is how one archetype with a learning rate and one without gave identical
+  results. `tests/test_foreground_year.py` drives every path.
+- **Don't use one year for the Monte Carlo base demand and another for the
+  iterations.** The sampled factor multiplies the evolved quantity.
+- **Don't default a static run to a year.** It has none; the UI says so.
+- **Don't expect global levers here.** Single product ignores them (known limit).
+- **Don't clear only the edited archetype from the contribution cache.** Its
+  includers splice its rows (`_with_includers`), and a parameter save clears all.
 
 ## Use-phase basis is a PROJECT convention, with a per-stage override
 

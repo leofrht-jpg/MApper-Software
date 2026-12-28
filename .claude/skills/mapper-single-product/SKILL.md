@@ -12,6 +12,14 @@ Patch 2A–2I). Single product mode operates on a single archetype picked at
 the top of its subtree and computes through the extended
 `/lca/calculate-archetype` endpoint — no DSM, no fleet dynamics.
 
+### The archetype's quantities belong to one year
+
+Prospective runs resolve learning rates, milestones, rebound and keyframed
+parameters at the database's registry year; Static runs have no year and use the
+quantities as entered. `<ForegroundYearNote>` says which, on every surface that
+shows a single-product result. The rule and its traps are in
+`mapper-backend/CLAUDE.md`, "Single product resolves its foreground at ONE year".
+
 ### System-level assessment requires a SELECTED DSM — guidance helper (Patch 5AA → 5AC)
 
 System-level assessment runs on the **selected** DSM's fleet — so it can't do

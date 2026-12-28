@@ -1744,6 +1744,10 @@ export interface ArchetypeLCACalculateResult {
   // database-translation messages (missing prospective keys etc.).
   compute_database?: string | null
   parameter_scenario?: string | null
+  /** Year the archetype's quantities were resolved at; null = as entered. */
+  foreground_year?: number | null
+  /** Materials in scope whose quantity changes over time. Absent on results from before 0.5.6. */
+  evolving_materials?: number | null
   warnings?: string[]
   // Patch 4B: per-method, per-stage subtotal of impact. Populated only
   // when `scope == "all"`. Shape: {method_label: {stage_name: score}}.
@@ -1968,6 +1972,8 @@ export interface ContributionAnalysisResult {
   score: number
   scope: string
   year: number | null
+  /** Year the archetype's quantities were resolved at; null = as entered. */
+  foreground_year?: number | null
   // Database the result was computed against (mirrors request.compute_database).
   compute_database?: string | null
   /** Sensitivity case echoed from the request (null = Base). */
@@ -5387,6 +5393,10 @@ export interface MonteCarloResult {
   elapsed_seconds: number
   compute_database: string | null
   parameter_scenario: string | null
+  /** Year the archetype's quantities were resolved at; null = as entered. */
+  foreground_year?: number | null
+  /** Materials in scope whose quantity changes over time. Absent on results from before 0.5.6. */
+  evolving_materials?: number | null
   distributions: ArchetypeLCAMethodDistribution[]
   contributors: VarianceContributor[]
   rows_with_uncertainty: number
@@ -5535,6 +5545,8 @@ export interface ItemDistribution {
   coverage_gaps?: CoverageGap[] | null
   archetype_id: string
   archetype_name: string
+  /** Materials in scope whose quantity changes over time. Absent on results from before 0.5.6. */
+  evolving_materials?: number | null
   distributions: ArchetypeLCAMethodDistribution[]
 }
 
@@ -5560,6 +5572,8 @@ export interface MonteCarloMultiResult {
   elapsed_seconds: number
   compute_database: string | null
   parameter_scenario: string | null
+  /** Year the archetype's quantities were resolved at; null = as entered. */
+  foreground_year?: number | null
   items: ItemDistribution[]
   differences: PairwiseDifference[]
   warnings: string[]

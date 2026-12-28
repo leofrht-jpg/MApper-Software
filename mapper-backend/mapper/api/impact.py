@@ -10,7 +10,8 @@
 
 Single entry point that can run DSM × LCA in two modes:
 - ``static``: one LCI for the whole horizon (existing DSMLCAPipeline).
-  BOMs may still evolve year-to-year via MaterialEvolution.
+  BOMs still evolve year to year (MaterialEvolution, keyframed parameters,
+  global levers); only the background is static.
 - ``projected``: year-matched prospective databases from premise-generated
   scenarios (ProjectedDSMLCAPipeline).
 
@@ -117,6 +118,7 @@ from mapper.core.run_provenance import (
     stamp as _run_stamp,
 )
 from mapper.core import method_provenance as _mprov_mod
+from mapper.core.foreground_year import foreground_text
 
 
 router = APIRouter(prefix="/impact", tags=["impact"])
@@ -2835,6 +2837,7 @@ def _build_single_product_static_workbook(
         ("Indicators", len(method_list)),
         _mprov.meta_row(),
         ("Sensitivity cases", sensitivity_label),
+        ("Foreground quantities", foreground_text(primary.foreground_year, primary.evolving_materials)),
         *_provenance_rows(*(primary.computed_at, primary.mapper_version)),
         ("Elapsed (s)", f"{primary.elapsed_seconds:.2f}"),
     ]
@@ -3063,10 +3066,11 @@ def _build_single_product_prospective_workbook(
         ws_cfg[ws_cfg.max_row][0].font = _SP_META_FONT
 
     ws_cfg.append([])
-    ws_cfg.append(["Database", "IAM", "SSP", "Year"])
+    ws_cfg.append(["Database", "IAM", "SSP", "Year", "Foreground quantities"])
     _sp_style_header(ws_cfg, ws_cfg.max_row)
     for r in sorted_runs:
-        ws_cfg.append([r.db_name, r.iam, r.ssp, r.year if r.year is not None else "—"])
+        ws_cfg.append([r.db_name, r.iam, r.ssp, r.year if r.year is not None else "—",
+                       foreground_text(r.result.foreground_year, r.result.evolving_materials)])
     _sp_autosize(ws_cfg)
 
     # ── Sheet 2: Time series (wide) ─────────────────────────────────────
@@ -3277,6 +3281,8 @@ def _build_single_product_comparison_workbook(
         ("Mode", "Single product · Comparison (Projected − Static)"),
         ("Scope", _SP_SCOPE_LABELS.get(scope, scope)),
         ("Stage amounts", _sp_format_stage_amounts(static_result.stage_amounts)),
+        ("Foreground quantities (Static)",
+         foreground_text(static_result.foreground_year, static_result.evolving_materials)),
         *_sp_stage_amount_meta_rows(stage_amounts_meta),
         ("Year range", f"{years[0]}–{years[-1]}" if years else "—"),
         ("Year range means", _SP_YEAR_RANGE_NOTE),
@@ -3291,10 +3297,11 @@ def _build_single_product_comparison_workbook(
         ws_cfg[ws_cfg.max_row][0].font = _SP_META_FONT
 
     ws_cfg.append([])
-    ws_cfg.append(["Database", "IAM", "SSP", "Year"])
+    ws_cfg.append(["Database", "IAM", "SSP", "Year", "Foreground quantities"])
     _sp_style_header(ws_cfg, ws_cfg.max_row)
     for r in sorted_runs:
-        ws_cfg.append([r.db_name, r.iam, r.ssp, r.year if r.year is not None else "—"])
+        ws_cfg.append([r.db_name, r.iam, r.ssp, r.year if r.year is not None else "—",
+                       foreground_text(r.result.foreground_year, r.result.evolving_materials)])
     _sp_autosize(ws_cfg)
 
     # ── Sheet 2: Comparison data (long) ─────────────────────────────────
@@ -3675,7 +3682,7 @@ def _build_multi_product_workbook(body: MultiProductExportRequest):
     ws_cfg.append(["Items"])
     ws_cfg.cell(row=ws_cfg.max_row, column=1).font = Font(bold=True, size=12)
     items_header_row = ws_cfg.max_row + 1
-    ws_cfg.append(["#", "Type", "Identifier", "Label", "Status", "Notes"])
+    ws_cfg.append(["#", "Type", "Identifier", "Label", "Status", "Notes", "Foreground quantities"])
     _sp_style_header(ws_cfg, items_header_row)
     for i, item in enumerate(result.items, start=1):
         notes = ""
@@ -3686,6 +3693,9 @@ def _build_multi_product_workbook(body: MultiProductExportRequest):
             notes = "single-activity demand"
         ws_cfg.append([
             i, item.type, item.item_id, item.label, item.status, notes,
+            (foreground_text(item.archetype_result.foreground_year,
+                             item.archetype_result.evolving_materials)
+             if item.archetype_result else ""),
         ])
     _sp_autosize(ws_cfg)
 

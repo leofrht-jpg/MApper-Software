@@ -788,5 +788,25 @@
     "anchor": "diag-prospective-db-mismatch",
     "origin": "backend",
     "surface": "prospective-links"
+  },
+  "foreground_as_entered": {
+    "title": "Quantities that change over time used as entered",
+    "summary": "{value} {name} over time; a static run uses the quantities as entered",
+    "cause": "The archetype has learning rates, milestones or rebound. They need a year, and a static single-product run has none.",
+    "fix": "Run it in Prospective: the quantities then follow the year of the prospective database.",
+    "severity": "warning",
+    "anchor": "diag-foreground-as-entered",
+    "origin": "frontend",
+    "surface": "foreground-year"
+  },
+  "foreground_year_unknown": {
+    "title": "No year on record for the prospective database",
+    "summary": "No year on record for this database; quantities used as entered",
+    "cause": "MApper reads the year from its list of generated databases, and this database is not in it. Learning rates, milestones and rebound were not applied.",
+    "fix": "Generate the scenario again in pLCA Developer, then run again.",
+    "severity": "warning",
+    "anchor": "diag-foreground-year-unknown",
+    "origin": "frontend",
+    "surface": "foreground-year"
   }
 }

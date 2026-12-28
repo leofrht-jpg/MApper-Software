@@ -171,8 +171,22 @@ def _proj_dsm_lca_results(project: str | None = None) -> dict[str, list[DSMLCARe
     return _dsm_lca_results.setdefault(p, {})
 
 
-def _invalidate_contribution_cache(arc_ids: set[str]) -> None:
-    """Drop cached contribution results for these archetypes.
+def _with_includers(project: str, arc_id: str) -> set[str]:
+    """``arc_id`` plus every archetype that includes it, at any depth: a
+    child's rows are spliced into its parents, so they go stale together."""
+    out: set[str] = set()
+    todo = [arc_id]
+    while todo:
+        aid = todo.pop()
+        if aid not in out:
+            out.add(aid)
+            todo += [a.id for a in _archetypes_including(project, aid)]
+    return out
+
+
+def _invalidate_contribution_cache(arc_ids: set[str] | None) -> None:
+    """Drop cached contribution results for these archetypes; ``None`` = all
+    of them (a parameter edit can move any archetype's quantities).
 
     `_contribution_cache` (mapper/api/lca.py) is keyed by
     ``("archetype", archetype_id, …)`` and is never cleared anywhere. An
@@ -183,7 +197,7 @@ def _invalidate_contribution_cache(arc_ids: set[str]) -> None:
 
     Best-effort: cache hygiene must never fail the write it accompanies.
     """
-    if not arc_ids:
+    if arc_ids is not None and not arc_ids:
         return
     try:
         from mapper.api.lca import _contribution_cache
@@ -196,7 +210,7 @@ def _invalidate_contribution_cache(arc_ids: set[str]) -> None:
             and isinstance(k[0], tuple)
             and len(k[0]) > 1
             and k[0][0] == "archetype"
-            and k[0][1] in arc_ids
+            and (arc_ids is None or k[0][1] in arc_ids)
         ]:
             _contribution_cache.pop(key, None)
     except Exception:  # pragma: no cover — never fail a write over a cache
@@ -213,7 +227,7 @@ def _persist_archetype(project: str, arc: Archetype) -> None:
     """
     dsm_storage.save_archetype(project, arc)
     if arc.id:
-        _invalidate_contribution_cache({arc.id})
+        _invalidate_contribution_cache(_with_includers(project, arc.id))
 
 
 def _includers_message(arcs: list[Archetype]) -> str:

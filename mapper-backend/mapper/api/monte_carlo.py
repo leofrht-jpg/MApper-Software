@@ -65,6 +65,8 @@ from mapper.models.schemas import (
 )
 from mapper.core.content_hash import hashes_for_ids as _content_hashes
 from mapper.core.authored_coverage import coverage_gaps as _coverage_gaps
+from mapper.core.bom_engine import filter_roots_by_scope
+from mapper.core.foreground_year import count_evolving, foreground_text, foreground_year
 from mapper.core.authored_coverage import uncertainty_notes as _uncertainty_notes
 from mapper.core.database_fingerprint import fingerprint as _fingerprint
 from mapper.core.run_provenance import (
@@ -120,11 +122,9 @@ def _run_monte_carlo(
     """Draw ``body.iterations`` samples and summarise them per indicator."""
     import bw2calc
 
-    from mapper.api.lca import _build_archetype_source_demand, _translate_demand_to_database
+    from mapper.api.lca import REFERENCE_YEAR, _build_archetype_source_demand, _translate_demand_to_database
     from mapper.api.parameters import _table_for
     from mapper.core.bom_engine import (
-        filter_roots_by_scope,
-        flatten_root_with_amounts,
         resolve_archetype_with_engine,
     )
     from mapper.core.bw2_wrapper import PersistentLCARunner
@@ -132,6 +132,9 @@ def _run_monte_carlo(
 
     t_start = time.perf_counter()
     _emit(task, "preparing", 0.01)
+
+    # One year for the base demand and for every iteration's.
+    fy = foreground_year(_current_project(), body.compute_database)
 
     # The deterministic run, reusing the ordinary single-product builder. This
     # both validates the request (same 4xx as /lca/calculate-archetype) and
@@ -143,6 +146,7 @@ def _run_monte_carlo(
         stage_amounts=body.stage_amounts,
         methods=body.methods,
         parameter_scenario=body.parameter_scenario,
+        resolve_year=fy.year,
         basis_amounts=body.basis_amounts,
     )
     method_tuples = bundle.method_tuples
@@ -213,9 +217,10 @@ def _run_monte_carlo(
             sigma_by_key.setdefault(k, p.sigma)
 
     base_materials = _linked_with_amounts(
-        bundle.arc, body.scope, bundle.effective_amounts, body.basis_amounts
+        bundle.arc, body.scope, bundle.effective_amounts, body.basis_amounts, fy.year
     )
-    base_values = table.resolve_all(body.parameter_scenario, 2025)
+    base_values = table.resolve_all(
+        body.parameter_scenario, REFERENCE_YEAR if fy.year is None else fy.year)
 
     # Source-db key -> the key actually present in the technosphere being
     # solved against. Derived ONCE: an activity link never changes across
@@ -248,7 +253,7 @@ def _run_monte_carlo(
             # ── 2. re-resolve every expression against those draws ───────────
             arc_i = resolve_archetype_with_engine(bundle.arc, ParameterEngine(drawn))
             materials_i = _linked_with_amounts(
-                arc_i, body.scope, bundle.effective_amounts, body.basis_amounts
+                arc_i, body.scope, bundle.effective_amounts, body.basis_amounts, fy.year
             )
         else:
             materials_i = base_materials
@@ -349,8 +354,12 @@ def _run_monte_carlo(
     gaps, gap_warning = _coverage_gaps(bundle.total_demand.keys(), method_tuples, _current_project())
     if gap_warning:
         warnings.append(gap_warning)
+    if fy.warning:
+        warnings.append(fy.warning)
 
     return MonteCarloResult(
+        foreground_year=fy.year,
+        evolving_materials=count_evolving(filter_roots_by_scope(bundle.arc.bom, body.scope)),
         **_run_stamp(),
         coverage_gaps=gaps,
         authored_uncertainty=_uncertainty_notes(bundle.total_demand.keys(), _current_project()),
@@ -418,19 +427,20 @@ def _linked_with_amounts(
     scope: str,
     effective_amounts: dict[str, float],
     basis_amounts: dict[str, float] | None,
+    year: int | None = None,
 ) -> list[tuple[Any, float]]:
     """Flatten to (material, stage_amount) pairs, in scope.
 
     Mirrors the tail of ``_build_archetype_source_demand`` -- the same
     ``flatten_root_with_amounts`` pairing -- so a per-iteration demand is built
-    exactly the way the deterministic one is. Kept as pairs rather than an
+    exactly the way the deterministic one is, at the same ``year``. Kept as pairs rather than an
     aggregated dict so a per-row factor can be applied before aggregation.
     """
-    from mapper.core.bom_engine import filter_roots_by_scope, flatten_root_with_amounts
+    from mapper.core.bom_engine import flatten_root_with_amounts
 
     out: list[tuple[Any, float]] = []
     for root in filter_roots_by_scope(arc.bom, scope):
-        for m, amt in flatten_root_with_amounts(root, effective_amounts, basis_amounts):
+        for m, amt in flatten_root_with_amounts(root, effective_amounts, basis_amounts, year=year):
             if m.ecoinvent_activity is not None:
                 out.append((m, amt))
     return out
@@ -599,7 +609,7 @@ def _run_monte_carlo_multi(
     """
     import bw2calc
 
-    from mapper.api.lca import _build_archetype_source_demand, _translate_demand_to_database
+    from mapper.api.lca import REFERENCE_YEAR, _build_archetype_source_demand, _translate_demand_to_database
     from mapper.api.parameters import _table_for
     from mapper.core.bom_engine import resolve_archetype_with_engine
     from mapper.core.bw2_wrapper import PersistentLCARunner
@@ -621,13 +631,15 @@ def _run_monte_carlo_multi(
     table = _table_for()
     library = load_library(_current_project())
     referenced: set[str] = set()
+    # One year for every item, its base demand and every iteration's.
+    fy = foreground_year(_current_project(), body.compute_database)
 
     for aid in body.archetype_ids:
         bundle = _build_archetype_source_demand(
             archetype_id=aid, scope=body.scope, amount=1.0,
             stage_amounts=body.stage_amounts.get(aid, {}),
             methods=body.methods, parameter_scenario=body.parameter_scenario,
-            basis_amounts=body.basis_amounts,
+            resolve_year=fy.year, basis_amounts=body.basis_amounts,
         )
         demand, w = _translate_demand_to_database(bundle.total_demand, body.compute_database)
         warnings.extend(w)
@@ -641,7 +653,7 @@ def _run_monte_carlo_multi(
         # iterations (only its quantity does) and building it does bw2data
         # lookups, so per-iteration would cost more than the solve it feeds.
         base_materials = _linked_with_amounts(
-            bundle.arc, body.scope, bundle.effective_amounts, body.basis_amounts
+            bundle.arc, body.scope, bundle.effective_amounts, body.basis_amounts, fy.year
         )
         try:
             row_draws = collect_row_draws(bundle.linked, library.entries)
@@ -687,7 +699,8 @@ def _run_monte_carlo_multi(
     seed = body.seed if body.seed is not None else int(uuid.uuid4().int % (2**31 - 1))
     n = body.iterations
     rng = np.random.default_rng(seed)
-    base_values = table.resolve_all(body.parameter_scenario, 2025)
+    base_values = table.resolve_all(
+        body.parameter_scenario, REFERENCE_YEAR if fy.year is None else fy.year)
 
     # Nothing in any foreground varies -> every demand is constant, so skip the
     # rebuild entirely and let the run vary the background alone. Same
@@ -728,7 +741,7 @@ def _run_monte_carlo_multi(
                 if engine_i is not None:
                     arc_i = resolve_archetype_with_engine(it["arc"], engine_i)
                     materials_i = _linked_with_amounts(
-                        arc_i, body.scope, it["effective_amounts"], body.basis_amounts
+                        arc_i, body.scope, it["effective_amounts"], body.basis_amounts, fy.year
                     )
                 else:
                     materials_i = it["base_materials"]
@@ -803,8 +816,12 @@ def _run_monte_carlo_multi(
             warnings.append(gap_warning)
         out_items.append(ItemDistribution(
             archetype_id=it["id"], archetype_name=it["name"], distributions=dists,
+            evolving_materials=count_evolving(filter_roots_by_scope(it["arc"].bom, body.scope)),
             coverage_gaps=item_gaps,
             authored_uncertainty=_uncertainty_notes(it["source_keys"], _current_project())))
+
+    if fy.warning:
+        warnings.append(fy.warning)
 
     diffs = _pairwise_differences(items, method_tuples)
 
@@ -839,6 +856,7 @@ def _run_monte_carlo_multi(
 
     return MonteCarloMultiResult(
         **_run_stamp(),
+        foreground_year=fy.year,
         data_fingerprint=_fingerprint(
             [body.compute_database], method_tuples
         ),
@@ -1025,6 +1043,7 @@ def _build_monte_carlo_workbook(
         ("Archetype", result.archetype_name),
         ("Sensitivity case", result.parameter_scenario or "Base"),
         ("Scope", _scope_label(result.scope)),
+        ("Foreground quantities", foreground_text(result.foreground_year, result.evolving_materials)),
         ("Background database", result.compute_database or "base ecoinvent"),
         _mprov.meta_row(),
         ("Iterations", result.n_iterations),
@@ -1242,6 +1261,10 @@ def _build_monte_carlo_multi_workbook(result: MonteCarloMultiResult) -> "Workboo
         ("Items", len(result.items)),
         ("Sensitivity case", result.parameter_scenario or "Base"),
         ("Scope", _scope_label(result.scope)),
+        *([("Foreground quantities", foreground_text(result.foreground_year, None))]
+          if result.foreground_year is not None else
+          [(f"Foreground quantities, {it.archetype_name}", foreground_text(None, it.evolving_materials))
+           for it in result.items]),
         ("Background database", result.compute_database or "base ecoinvent"),
         _mprov.meta_row(),
         ("Iterations", result.n_iterations),
@@ -1509,6 +1532,7 @@ def _get_pedigree_coverage_sync(
     bundle = _build_archetype_source_demand(
         archetype_id=archetype_id, scope=scope, amount=1.0, stage_amounts={},
         methods=[list(method_tuple)], parameter_scenario=None,
+        resolve_year=foreground_year(_current_project(), compute_database).year,
     )
     library = load_library(_current_project())
 

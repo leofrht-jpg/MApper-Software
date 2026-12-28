@@ -108,6 +108,13 @@ non-production exchanges carry undefined uncertainty and are sampled as fixed
 LOWER BOUND. `mc-lower-bound-note` says so on every result, and also says when
 no foreground input is scored at all.
 
+### One foreground year for the base demand and every iteration
+
+Single and paired runs resolve the foreground once, at the prospective database's
+registry year (none on a static run). The base demand, every iteration's demand
+and the pedigree coverage use that same year; the sampled factor multiplies the
+EVOLVED quantity. Pass `year` to `_linked_with_amounts`, never a second value.
+
 ### One GSD², and a second number that is not one
 
 **GSD² means `exp(2σ)` everywhere.** Input and output, backend and frontend,

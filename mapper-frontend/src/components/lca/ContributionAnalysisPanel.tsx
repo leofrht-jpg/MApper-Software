@@ -132,6 +132,7 @@ export function ContributionAnalysisPanel({ result, loadingPhase, stageBreakdown
       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 'var(--space-3)' }}>
         {result.target_label}{result.scope && result.scope !== 'all' ? ` · scope: ${result.scope}` : ''}
         {result.year != null ? ` · year: ${result.year}` : ''}
+        {result.foreground_year != null ? ` · Foreground quantities at ${result.foreground_year}` : ''}
         <span style={{ marginLeft: 8 }}>· {methodPath(result.method)}</span>
         {result.compute_database && (
           <span

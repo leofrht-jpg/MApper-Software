@@ -12,6 +12,19 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Changed
+
+- Results that use an archetype now say which year its quantities belong to, for example "Foreground quantities at 2040", and the Excel exports carry the same line. When a run has no year (a static single-product, multi-item or Monte Carlo run) and the archetype has learning rates, milestones or rebound, a notice says that the quantities are used as entered.
+
+### Fixed
+
+- **Learning rates, milestones and rebound of archetype materials were ignored in several calculations, and those results should be rerun.** Affected: single product Prospective, multi-item comparison on a prospective database, contribution analysis (one year and several years), Monte Carlo on a prospective database, and the fleet Static results (unless the archetype also used a global lever). They used the quantities as entered, so an archetype with a learning rate gave the same result as one without. Fleet Projected and Material Flows were correct. Only archetypes with a learning rate, milestones or rebound are affected.
+- Parameters with values per year now follow the year of the prospective database in single product, multi-item, contribution analysis and Monte Carlo. They stayed at their 2025 value before, so rerun prospective results that use them.
+- Contribution analysis over several years uses each year's own quantities, with or without a prospective database.
+- When MApper has no year on record for a prospective database, the result says so and uses the quantities as entered.
+- Contribution analysis no longer shows an earlier result after a parameter is edited, or after an archetype included in the analysed one is edited.
+- The archetype trajectory route of the API failed on every call. It works again, and each year uses its own quantities.
+
 ## [0.5.5] — 2026-12-20
 
 ### Changed

@@ -138,20 +138,12 @@ export function shortenComputeDatabaseLabel(name: string, fallbackYear: number |
   return year ? `${iam} ${ssp} · ${year}` : `${iam} ${ssp}`
 }
 
-/** The database a page starts with: the static technosphere database with the
- *  most activities. Not the first one listed: a small helper database can come
- *  first, and it holds none of the activities a product links to. */
-export function defaultComputePattern(databases: DatabaseResponse[]): string | null {
-  const statics = databases.filter((d) => !d.is_prospective && !d.name.toLowerCase().includes('biosphere'))
-  return statics.reduce<DatabaseResponse | null>(
-    (best, d) => (best === null || (d.records ?? 0) > (best.records ?? 0) ? d : best), null)?.name ?? null
-}
-
 interface Props {
   databases: DatabaseResponse[]
-  /** Currently selected pattern (DB name for static, year-stripped for prospective). */
+  /** Currently selected pattern (DB name for static, year-stripped for
+   *  prospective). Null: as linked, each activity in its own database. */
   value: string | null
-  onChange: (pattern: string) => void
+  onChange: (pattern: string | null) => void
   disabled?: boolean
   style?: React.CSSProperties
 }
@@ -184,7 +176,7 @@ export function DatabaseSelector({ databases, value, onChange, disabled, style }
   return (
     <select
       value={value ?? ''}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value || null)}
       disabled={disabled || patterns.length === 0}
       title={fullName}
       style={{
@@ -200,7 +192,9 @@ export function DatabaseSelector({ databases, value, onChange, disabled, style }
         ...style,
       }}
     >
-      {patterns.length === 0 && <option value="">No databases available</option>}
+      <option value="">
+        {patterns.length === 0 ? 'No databases available' : 'As linked (each activity in its own database)'}
+      </option>
       {staticPatterns.length > 0 && (
         <optgroup label="Static">
           {staticPatterns.map((p) => (

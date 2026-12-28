@@ -69,6 +69,3 @@ deleting it in the PR that resolves it.
 - [ ] Impact Assessment, fleet Static: the source chip names the first static
   database listed (`baseDbName` in `DSMImpactPanel.tsx`), which can be a helper
   database. Label only, the numbers are right.
-- [ ] LCA Calculator: an activity picked from a prospective database is scored in
-  the static database while that is the selection (as its tree is). Consider
-  selecting the activity's own database when it is picked.

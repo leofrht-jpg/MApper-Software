@@ -32,6 +32,7 @@ const pro = (year: number) => ({
 const DBS = [
   { name: 'biosphere3', records: 500, modified: null, is_prospective: false },
   { name: 'helper-tailpipe', records: 12, modified: null, is_prospective: false },
+  { name: 'ei-small', records: 60, modified: null, is_prospective: false },
   { name: 'ei', records: 100, modified: null, is_prospective: false },
   pro(2030), pro(2040),
 ]
@@ -75,9 +76,10 @@ async function page(kind: Kind, pattern?: string, year?: number, act_: any = ACT
   if (year) set('computeYear', year)
   const u = render(<><LCACalculator /><DialogHost /></>)
   await waitFor(() => expect((calcButton(u.container) as HTMLButtonElement).disabled).toBe(false))
-  await waitFor(() => expect(useSessionStateStore.getState().values['lcaCalculator.computePattern']).toBeTruthy())
+  await waitFor(() => expect(optionValues(u.container)).toContain('ei'))
   return u
 }
+const optionValues = (c: HTMLElement) => Array.from(c.querySelectorAll('option')).map((o) => o.value)
 const calcButton = (c: HTMLElement) => Array.from(c.querySelectorAll('button')).find((b) => /^Calculate/.test((b.textContent ?? '').trim()))!
 const calculate = async (c: HTMLElement) => { await act(async () => { fireEvent.click(calcButton(c)) }) }
 const sent = (kind: Kind) => (kind === 'archetype' ? arcSpy.mock.calls.at(-1)[3] : actSpy.mock.calls.at(-1)[2]).computeDatabase
@@ -117,17 +119,94 @@ describe.each<Kind>(['archetype', 'activity'])('%s score', (kind) => {
   })
 })
 
-it('preselects the largest static database, not the first one listed', async () => {
-  const { container } = await page('archetype')
-  await calculate(container)
-  expect(sent('archetype')).toBe('ei')
+describe.each<Kind>(['archetype', 'activity'])('%s score, nothing selected', (kind) => {
+  it('is calculated as linked, not in the largest or first database', async () => {
+    // 'ei' is the larger static database; the product is linked to 'ei-small'.
+    const { container } = await page(kind)
+    await calculate(container)
+    expect(sent(kind)).toBeNull()
+  })
 })
 
-it('an activity from another database says it was moved', async () => {
-  const moved = { ...ACT, key: 'x', database: `${PATTERN}_2030` }
-  const { container } = await page('activity', 'ei', undefined, moved)
+describe('as linked', () => {
+  it('names the databases really used, in the result and the Configuration summary', async () => {
+    actSpy.mockResolvedValueOnce({ results, elapsed_seconds: 1, compute_database: null, databases_used: ['ei-small', `${PATTERN}_2030`], warnings: [], link_translation: [] })
+    const { container } = await page('activity')
+    await calculate(container)
+    expect(line()).toBe('Calculated as linked, in ei-small, REMIND SSP2-NPI · 2030')
+    fireEvent.click(screen.getByText('Configuration'))
+    expect(container.textContent).toContain('as linked · EF v3.1')
+  })
+
+  it('offers no year and no multi-year run', async () => {
+    const { container } = await page('archetype')
+    expect(container.textContent).toContain('Select a prospective database to choose a year.')
+    const multi = Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'multi').at(-1) as HTMLButtonElement
+    expect(multi.disabled).toBe(true)
+  })
+
+  it('the tree gets no database either, so it agrees with the score', async () => {
+    const tree = vi.spyOn(client, 'runContributionAnalysis').mockImplementation(() => new Promise(() => {}))
+    const { container } = await page('archetype')
+    await calculate(container)
+    await act(async () => { fireEvent.click(Array.from(container.querySelectorAll('button')).find((b) => /Build supply chain tree/i.test(b.textContent ?? ''))!) })
+    expect(tree.mock.calls[0][0]).toMatchObject({ compute_database: null, year: null })
+  })
+
+  it.each([[null, 'ei', 'as linked', 'ei'], ['ei', null, 'with ei', 'as linked']])(
+    'switching from %s to %s marks the old score', async (from, to, was, now) => {
+      const { container } = await page('archetype', from ?? undefined)
+      await calculate(container)
+      expect(screen.queryByTestId('lca-selection-changed')).toBeNull()
+      await act(async () => { set('computePattern', to) })
+      const note = screen.getByTestId('lca-selection-changed').textContent
+      expect(note).toContain(`Calculated ${was}, not with the current selection`)
+      expect(note).toContain(`calculated ${was}. The selection is now ${now}.`)
+    })
+
+  it('picking an activity does not select its database', async () => {
+    const { container } = await page('activity', undefined, undefined, { ...ACT, key: 'x', database: `${PATTERN}_2030` })
+    await calculate(container)
+    expect(sent('activity')).toBeNull()
+  })
+
+  it('a selection whose database is gone goes back to as linked', async () => {
+    const { container } = await page('archetype', 'deleted-db')
+    await calculate(container)
+    expect(sent('archetype')).toBeNull()
+  })
+})
+
+const summary = (o: object) => ({ database: 'ei', base_database: null, linked: 12, by_code: 0, by_attributes: 12, fell_back: 0, fallbacks: [], ...o })
+it.each<[string, any, string | undefined, number | undefined, string]>([
+  ['static', { compute_database: 'ei', databases_used: ['ei'], link_translation: [summary({ moved_from: { 'ei-small': 12 } })] }, 'ei', undefined,
+    'Calculated with ei. 12 linked activities were taken from ei instead of ei-small'],
+  ['static, one', { compute_database: 'ei', databases_used: ['ei'], link_translation: [summary({ moved_from: { [`${PATTERN}_2030`]: 1 } })] }, 'ei', undefined,
+    'Calculated with ei. 1 linked activity was taken from ei instead of REMIND SSP2-NPI · 2030'],
+  ['prospective from its base', { compute_database: `${PATTERN}_2040`, databases_used: [`${PATTERN}_2040`], link_translation: [summary({ database: `${PATTERN}_2040`, base_database: 'ei', moved_from: { ei: 12 } })] }, PATTERN, 2040,
+    'Calculated with REMIND SSP2-NPI · 2040'],
+  ['prospective, activity of another year', { compute_database: `${PATTERN}_2040`, databases_used: [`${PATTERN}_2030`], link_translation: [] }, PATTERN, 2040,
+    'Calculated with REMIND SSP2-NPI · 2040; linked activities kept in their own database: REMIND SSP2-NPI · 2030'],
+])('says which activities were moved (%s)', async (_n, res, pattern, year, want) => {
+  actSpy.mockResolvedValueOnce({ results, elapsed_seconds: 1, warnings: [], ...res })
+  const { container } = await page('activity', pattern, year)
   await calculate(container)
-  expect(line()).toBe('Calculated with ei, not in the database it was picked from (REMIND SSP2-NPI · 2030)')
+  expect(line()).toBe(want)
+})
+
+it('gives no count over several archetypes, which can share an activity', async () => {
+  useBOMStore.setState({ archetypes: [ARC, { ...ARC, id: 'a2', name: 'Cart' }] } as any)
+  arcSpy.mockImplementation(async (id: any) => ({
+    archetype_id: id, archetype_name: id, scope: 'all', amount: 1, stage_amounts: {}, stages_included: [], elapsed_seconds: 1,
+    compute_database: 'ei', databases_used: ['ei'], warnings: [], results, evolving_materials: 0,
+    link_translation: [summary({ moved_from: { 'ei-small': 12 } })],
+  }))
+  set('selectedArchetypes', [ARC, { ...ARC, id: 'a2', name: 'Cart' }])
+  set('computePattern', 'ei'); set('fuMode', 'archetype')
+  const { container } = render(<><LCACalculator /><DialogHost /></>)
+  await waitFor(() => expect((calcButton(container) as HTMLButtonElement).disabled).toBe(false))
+  await calculate(container)
+  expect(line()).toBe('Calculated with ei. Linked activities were taken from ei instead of ei-small')
 })
 
 it('a refusal shows the reason of the server', async () => {

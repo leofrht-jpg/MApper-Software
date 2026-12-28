@@ -31,6 +31,7 @@ from tests._foreground_world import (  # noqa: E402
 )
 
 CO2 = {pro(2030): 0.875, pro(2040): 0.75, pro(2050): 0.625}
+BIG = "fy-big"  # a second, larger static database: the same activities, its own codes and impacts
 OTHER = "fy-other"  # a static database that holds none of the linked activities
 
 
@@ -47,6 +48,14 @@ def client():
             "reference product": "something else",
             "exchanges": [{"input": (OTHER, "zz"), "amount": 1.0, "type": "production"}]}}
         bw2data.Database(OTHER).write(rows)
+        big = {(BIG, f"big-{c}"): {**ds, "exchanges": [
+            {**e, "input": (BIG, f"big-{c}")} if e["type"] == "production" else e for e in ds["exchanges"]]}
+            for (_, c), ds in W._db(BIG, 2.0).items()}
+        big |= {(BIG, f"f{i}"): {
+            "name": f"filler {i}", "unit": "kilogram", "location": "GLO", "type": "process",
+            "reference product": f"filler {i}",
+            "exchanges": [{"input": (BIG, f"f{i}"), "amount": 1.0, "type": "production"}]} for i in range(5)}
+        bw2data.Database(BIG).write(big)
         yield TestClient(app)
 
 
@@ -184,7 +193,8 @@ def test_a_database_with_no_registry_year_is_refused_by_both(client):
 
 
 @pytest.mark.parametrize("db,shown,year", [
-    (pro(2040), pro(2040), "at 2040"), (None, "as linked in the archetype", "as entered")])
+    (pro(2040), pro(2040), "at 2040"), (None, f"as linked ({BASE})", "as entered"),
+    (BIG, f"{BIG} (1 linked activity taken from it instead of {BASE})", "as entered")])
 def test_the_export_names_the_database(client, db, shown, year):
     from mapper.api.lca import _build_lca_export_workbook
     from mapper.models.schemas import ArchetypeLCACalculateResult
@@ -194,3 +204,64 @@ def test_the_export_names_the_database(client, db, shown, year):
     rows = {r[0]: r[1] for r in wb["Summary"].iter_rows(values_only=True) if r[0]}
     assert rows["Background database"] == shown
     assert rows["Foreground quantities"] == year
+
+
+# ── "As linked", the default: each activity in its own database ──────────────
+
+
+@pytest.mark.parametrize("kind", ["archetype", "activity"])
+def test_as_linked_equals_the_linked_database_and_the_tree(client, kind):
+    """Two static databases hold the same activities with different impacts. The
+    larger one must not take over: as linked == linked database == tree."""
+    target = (dict(target_type="archetype", archetype_id="flat") if kind == "archetype"
+              else dict(target_type="activity", **_item(amount=100.0)))
+
+    def score(db):
+        out = _ok(_archetype(client, "flat", db) if kind == "archetype"
+                  else _activities(client, [_item(amount=100.0)], db))
+        tree = _ok(_tree(client, GWP, **target, compute_database=db))
+        assert out["results"][0]["score"] == pytest.approx(tree["score"], rel=1e-9), db
+        return out
+
+    default, linked, big = score(None), score(BASE), score(BIG)
+    assert default["results"][0]["score"] == linked["results"][0]["score"] == 100.0
+    assert big["results"][0]["score"] == 200.0  # the two databases do differ
+    assert default["compute_database"] is None and default["databases_used"] == [BASE]
+
+
+def test_as_linked_scores_a_2030_activity_in_2030(client):
+    item = _item(database=pro(2030))
+    score = _ok(_activities(client, [item]))
+    tree = _ok(_tree(client, GWP, target_type="activity", **item, compute_database=None))
+    assert score["results"][0]["score"] == pytest.approx(3.0 * 0.875) == pytest.approx(tree["score"])
+    assert score["databases_used"] == [pro(2030)]
+
+
+def test_as_linked_names_every_database_used(client):
+    out = _ok(_activities(client, [_item(), _item(database=pro(2040))]))
+    assert out["databases_used"] == [BASE, pro(2040)]
+
+
+@pytest.mark.parametrize("db,moved", [(BASE, {}), (BIG, {BASE: 2}), (pro(2040), {BASE: 2})])
+def test_the_result_counts_the_activities_taken_from_another_database(client, db, moved):
+    out = _ok(_activities(client, [_item("a1"), _item("a2")], db))
+    got = {}
+    for s in out["link_translation"]:
+        got |= s["moved_from"]
+    assert got == moved
+    assert out["databases_used"] == [db]
+
+
+def test_an_activity_that_stays_behind_is_not_counted_as_moved(client):
+    """3 activities, 1 not in the selected database: 2 moved, 1 stays (below the 50% refusal)."""
+    out = _ok(_activities(client, [_item("a1"), _item("a2"), _item("zz", database=OTHER)], BIG))
+    (s,) = out["link_translation"]
+    assert s["moved_from"] == {BASE: 2} and s["fell_back"] == 1
+    assert out["databases_used"] == [BIG, OTHER]
+
+
+def test_a_2030_activity_with_2040_selected_says_where_it_was_scored(client):
+    """2040 was not generated from 2030, so the activity keeps its own database."""
+    out = _ok(_activities(client, [_item(database=pro(2030))], pro(2040)))
+    assert out["results"][0]["score"] == pytest.approx(3.0 * 0.875)
+    assert out["databases_used"] == [pro(2030)]

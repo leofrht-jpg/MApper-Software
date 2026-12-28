@@ -327,6 +327,8 @@ class ActivityLCAResult(BaseModel):
     mapper_version: str | None = None
     #: Database the scores were computed against (None: each activity's own).
     compute_database: str | None = None
+    #: Databases the linked activities really ran in. None = not recorded.
+    databases_used: list[str] | None = None
     warnings: list[str] = Field(default_factory=list)
     #: How the activities were found in ``compute_database``
     #: (core/prospective_links.py). Empty when none had to be translated.
@@ -403,6 +405,8 @@ class ArchetypeLCACalculateResult(BaseModel):
     # Impact Assessment Single-product mode to assemble multi-axis envelopes
     # client-side without round-tripping back to the request).
     compute_database: str | None = None
+    #: Databases the linked activities really ran in. None = not recorded.
+    databases_used: list[str] | None = None
     parameter_scenario: str | None = None
     #: Year the archetype's quantities were resolved at (learning rate,
     #: milestones, rebound, keyframed parameters). None = as entered.

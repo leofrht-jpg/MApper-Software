@@ -44,7 +44,7 @@ import { ChartExportButton } from '../components/charts/ChartExportButton'
 import { ChartExportContainer } from '../components/charts/ChartExportContainer'
 import { ContributionAnalysisPanel } from '../components/lca/ContributionAnalysisPanel'
 import { SupplyChainTreeAction } from '../components/lca/SupplyChainTreeAction'
-import { DatabaseSelector, buildDatabasePatterns, defaultComputePattern, shortenComputeDatabaseLabel } from '../components/lca/DatabaseSelector'
+import { DatabaseSelector, buildDatabasePatterns, shortenComputeDatabaseLabel } from '../components/lca/DatabaseSelector'
 import { MultiYearTrajectoryPanel } from '../components/lca/MultiYearTrajectoryPanel'
 import {
   searchAllActivities,
@@ -230,8 +230,9 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
   // Compute-against database (the DB the contribution analysis runs through).
   // Stored as a *pattern* (year-stripped for prospective; equal to the DB
   // name for static). The fully-qualified compute_database is built by
-  // appending ``_<computeYear>`` for prospective patterns. Defaults to the
-  // largest static technosphere DB once databases are loaded.
+  // appending ``_<computeYear>`` for prospective patterns. Null, the default,
+  // is "as linked": each activity in its own database. Only the user's choice
+  // sets it: a database picked for them can move links to other impacts.
   const [computePattern, setComputePattern] = useSessionState<string | null>('lcaCalculator.computePattern', null)
   const [computeYear, setComputeYear] = useSessionState<number | null>('lcaCalculator.computeYear', null)
 
@@ -340,9 +341,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
           const firstAny = dbs.find((d) => !d.name.toLowerCase().includes('biosphere'))
           return firstStatic?.name ?? firstAny?.name ?? dbs[0]?.name ?? null
         })
-        // The score is computed against this, so the default must hold the
-        // activities a product links to. The user can switch it below.
-        setComputePattern((cur) => cur ?? defaultComputePattern(dbs))
+        // A selection whose database is gone goes back to "as linked".
+        setComputePattern((cur) => (buildDatabasePatterns(dbs).some((p) => p.pattern === cur) ? cur : null))
       })
       .catch(() => undefined)
     return () => { cancelled = true }
@@ -819,39 +819,59 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
   const caResult = caKey ? caCache[caKey] ?? null : null
   const caErrorMessage = caError && caError.key === caKey ? caError.message : null
   const caDatabaseNote = caTarget && caSnapshot && computeDatabase !== caSnapshot.computeDatabase
-    ? `The tree uses the database chosen at Calculate (${caSnapshot.computeDatabase ?? 'automatic'}). Calculate again to use ${computeDatabase ?? 'the new selection'}.`
+    ? `The tree uses the database chosen at Calculate (${caSnapshot.computeDatabase ?? 'as linked'}). Calculate again to use ${computeDatabase ?? 'the linked databases'}.`
     : null
 
   // ── What the shown score was calculated with (read off the result, never
   // from the live selection) ──
   const shownResult = fuMode === 'archetype' ? arcResults[0] ?? null : actResult
   const resultDatabase = shownResult?.compute_database ?? null
-  const databaseLabel = (name: string | null) => (name ? shortenComputeDatabaseLabel(name, null) : 'the linked databases')
+  const databaseLabel = (name: string | null) => (name ? shortenComputeDatabaseLabel(name, null) : 'as linked')
   const resultBase = databases.find((d) => d.name === resultDatabase)?.prospective_meta?.base_db
-  const pickedFrom = fuMode === 'activity' && resultDatabase
-    ? [...new Set(resultDemand.map((d) => d.act.database))].filter((d) => d !== resultDatabase && d !== resultBase)
-    : []
+  const usedDatabases = [...new Set((fuMode === 'archetype'
+    ? arcResults.flatMap((r) => r.databases_used ?? []) : actResult?.databases_used) ?? [])]
   const linkSummaries = (fuMode === 'archetype'
     ? arcResults.flatMap((r) => r.link_translation ?? []) : actResult?.link_translation) ?? []
   // A static database has no base to fall back to: an activity it does not
   // hold (an authored one, say) stays in its own database, which is right.
-  const keptOwn = linkSummaries.filter((s) => !s.base_database).reduce((n, s) => n + s.fell_back, 0)
+  const staticSummaries = linkSummaries.filter((s) => !s.base_database)
+  const keptOwn = staticSummaries.reduce((n, s) => n + s.fell_back, 0)
+  // Links the selected static database took over from another one. A generated
+  // database replacing its base is what was asked for, so it is not listed.
+  const moved = new Map<string, number>()
+  for (const s of staticSummaries) {
+    for (const [src, n] of Object.entries(s.moved_from ?? {})) moved.set(src, (moved.get(src) ?? 0) + n)
+  }
+  // Several archetypes can share an activity, so their counts do not add up.
+  const countKnown = fuMode === 'activity' || !isMultiMode
+  // Not derived from the base of the selected scenario: scored where they are.
+  const otherDatabases = resultBase ? usedDatabases.filter((d) => d !== resultDatabase && d !== resultBase) : []
   const selectionChanged = shownResult !== null && databases.length > 0 && computeDatabase !== resultDatabase
   const scoreYear = yearMode === 'multi' ? snap.computeYear : null
+  const calculatedHow = resultDatabase ? `with ${databaseLabel(resultDatabase)}` : 'as linked'
+  const databaseSentences = [
+    resultDatabase === null
+      ? `Calculated as linked${usedDatabases.length > 0 ? `, in ${usedDatabases.map(databaseLabel).join(', ')}` : ''}`
+      : `Calculated with ${databaseLabel(resultDatabase)}`
+        + (keptOwn > 0 ? (countKnown
+          ? `; ${keptOwn} linked ${keptOwn === 1 ? 'activity is' : 'activities are'} not in it and kept ${keptOwn === 1 ? 'its' : 'their'} own database`
+          : '; some linked activities are not in it and kept their own database') : '')
+        + (otherDatabases.length > 0 ? `; linked activities kept in their own database: ${otherDatabases.map(databaseLabel).join(', ')}` : ''),
+    ...[...moved].map(([src, n]) => (
+      `${countKnown ? `${n} linked ${n === 1 ? 'activity was' : 'activities were'}` : 'Linked activities were'} taken from ${databaseLabel(resultDatabase)} instead of ${databaseLabel(src)}`)),
+    ...(scoreYear != null ? [`This score is for ${scoreYear}; the trajectory has its own years`] : []),
+  ]
   const resultDatabaseNote = shownResult ? (
     <>
       <p data-testid="lca-result-database" title={resultDatabase ?? undefined} style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
-        Calculated with {databaseLabel(resultDatabase)}
-        {pickedFrom.length > 0 && `, not in the database it was picked from (${pickedFrom.map(databaseLabel).join(', ')})`}
-        {keptOwn > 0 && `; ${keptOwn} linked ${keptOwn === 1 ? 'activity is' : 'activities are'} not in it and kept ${keptOwn === 1 ? 'its' : 'their'} own database`}
-        {scoreYear != null && `. This score is for ${scoreYear}; the trajectory has its own years`}
+        {databaseSentences.join('. ')}
       </p>
       {selectionChanged && (
         <Diagnostic
           code="calculator_selection_changed"
           data-testid="lca-selection-changed"
-          params={{ value: databaseLabel(resultDatabase) }}
-          message={`This result was calculated with ${databaseLabel(resultDatabase)}. The selection is now ${databaseLabel(computeDatabase)}. Calculate again to use it.`}
+          params={{ value: calculatedHow }}
+          message={`This result was calculated ${calculatedHow}. The selection is now ${databaseLabel(computeDatabase)}. Calculate again to use it.`}
         />
       )}
       <LinkTranslationNote summaries={linkSummaries.filter((s) => s.base_database)} testId="lca-calculator-links" />
@@ -1095,7 +1115,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
         onToggle={() => setConfigOpen((v) => !v)}
         summary={!configOpen ? (
           <span style={{ fontFamily: 'var(--font-mono)' }}>
-            {computeDatabase || 'base ecoinvent'}
+            {computeDatabase || 'as linked'}
             {' · '}{selectedMethods[0]?.[0] ?? 'No method'}
             {' · '}{selectedMethods.length} indicator{selectedMethods.length === 1 ? '' : 's'}
           </span>
@@ -1486,6 +1506,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                   <div style={helperStyle}>
                     {computePatternInfo?.isProspective ? (
                       <>Prospective LCI: premise-generated background.</>
+                    ) : !computePattern ? (
+                      <>Each linked activity is calculated in its own database.</>
                     ) : (
                       <>Static. Only the archetype's own quantities vary by year; switch to a prospective database to see LCI evolution.</>
                     )}
@@ -1500,7 +1522,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                   </div>
             {!isComputeProspective ? (
               <div style={{ height: 32, display: 'flex', alignItems: 'center', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
-                Year picker is disabled for static databases.
+                {computePattern ? 'Year picker is disabled for static databases.' : 'Select a prospective database to choose a year.'}
               </div>
             ) : yearMode === 'single' ? (
               <select

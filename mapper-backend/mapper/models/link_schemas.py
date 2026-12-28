@@ -41,3 +41,7 @@ class LinkTranslationSummary(BaseModel):
     by_attributes: int
     fell_back: int
     fallbacks: list[LinkFallback] = Field(default_factory=list)
+    #: Activities now taken from ``database``, by the database they were linked
+    #: to. Expected for a generated database; for a static one the user should
+    #: be told (the LCA Calculator does).
+    moved_from: dict[str, int] = Field(default_factory=dict)

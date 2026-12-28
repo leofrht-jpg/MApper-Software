@@ -791,7 +791,7 @@
   },
   "calculator_selection_changed": {
     "title": "Result from another selection",
-    "summary": "Calculated with {value}, not with the current selection",
+    "summary": "Calculated {value}, not with the current selection",
     "cause": "The database or year was changed after this result was calculated.",
     "fix": "Calculate again to use the current selection, or switch the selection back.",
     "severity": "warning",

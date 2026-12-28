@@ -359,9 +359,13 @@ class LinkTranslator:
         if not items:
             return None
         fallbacks = []
+        # Links now taken from target_db, by the database they were linked to.
+        moved_from: dict[str, int] = {}
         counts = {BY_CODE: 0, BY_ATTRIBUTES: 0, FELL_BACK: 0}
         for (src_db, code), res in items:
             counts[res.how] += 1
+            if res.how != FELL_BACK:
+                moved_from[src_db] = moved_from.get(src_db, 0) + 1
             if res.how == FELL_BACK:
                 row = self._row(src_db, code) or ()
                 link = self._links.get((src_db, code), {})
@@ -380,6 +384,7 @@ class LinkTranslator:
             "by_attributes": counts[BY_ATTRIBUTES],
             "fell_back": counts[FELL_BACK],
             "fallbacks": fallbacks,
+            "moved_from": dict(sorted(moved_from.items())),
         }
 
     def summaries(self) -> list[dict]:

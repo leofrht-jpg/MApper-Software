@@ -348,6 +348,7 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
         results=results, elapsed_seconds=elapsed, coverage_gaps=gaps, **_run_stamp(),
         authored_uncertainty=_uncertainty_notes(total_demand.keys(), bw2data.projects.current),
         compute_database=body.compute_database,
+        databases_used=sorted({db for db, _ in translated_demand}),
         warnings=warnings, link_translation=link_translation,
     )
 
@@ -817,6 +818,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
         results=results,
         elapsed_seconds=elapsed,
         compute_database=body.compute_database,
+        databases_used=sorted({db for db, _ in translated_demand}),
         parameter_scenario=body.parameter_scenario,
         warnings=warnings,
         link_translation=link_translation,
@@ -1068,7 +1070,7 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
         rows.append(("Stages", ", ".join(d.stages_included)))
         rows.append(("Elapsed (s)", d.elapsed_seconds))
         rows.append(("Foreground quantities", foreground_text(d.foreground_year, d.evolving_materials)))
-        rows.append(("Background database", d.compute_database or "as linked in the archetype"))
+        rows.append(("Background database", _background_text(d)))
         rows.append(("Indicators", len(d.results)))
         for r in d.results:
             rows.append(("  Method", " › ".join(r.method)))
@@ -1248,6 +1250,18 @@ def _translate_demand_to_database(
         if s:
             logger.info(summary_line(s))
     return translated, []
+
+
+def _background_text(d: ArchetypeLCACalculateResult) -> str:
+    """The database(s) of a result, for the export: "as linked (a, b)" when none
+    was selected; a static one also says what was taken from it."""
+    if not d.compute_database:
+        return f"as linked ({', '.join(d.databases_used)})" if d.databases_used else "as linked"
+    # A generated database replacing its base is what the user asked for.
+    moved = [
+        f"{n} linked {'activity' if n == 1 else 'activities'} taken from it instead of {src}"
+        for s in d.link_translation if s.base_database is None for src, n in s.moved_from.items()]
+    return d.compute_database + (f" ({'; '.join(moved)})" if moved else "")
 
 
 def _translate_with_map(

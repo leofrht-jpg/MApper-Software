@@ -1660,6 +1660,8 @@ export interface ActivityLCAMethodResult {
 }
 
 export interface ActivityLCAResult {
+  /** Databases the activities really ran in. Absent on results from before 0.5.6. */
+  databases_used?: string[] | null
   /** Indicators the result cannot speak for (a partial authored activity). */
   coverage_gaps?: CoverageGap[] | null
   results: ActivityLCAMethodResult[]
@@ -1734,9 +1736,13 @@ export interface LinkTranslationSummary {
   by_attributes: number
   fell_back: number
   fallbacks: LinkFallback[]
+  /** Activities now taken from `database`, by the database they were linked to. */
+  moved_from?: Record<string, number>
 }
 
 export interface ArchetypeLCACalculateResult {
+  /** Databases the activities really ran in. Absent on results from before 0.5.6. */
+  databases_used?: string[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null

@@ -4309,12 +4309,16 @@ export interface PlanetaryBoundary {
    *  never renders this as a label; the glossary shows it as
    *  "commonly written AP". */
   conventional_acronym?: string | null
+  /** GLOSSARY ONLY: where this value comes from, when it is not the set's `source`. */
+  source?: string | null
 }
 
 export interface BoundarySet {
   id: string
   name: string
   source: string
+  /** GLOSSARY ONLY: what a reader must know about the set's values. */
+  note?: string | null
   boundaries: Record<string, PlanetaryBoundary>
 }
 

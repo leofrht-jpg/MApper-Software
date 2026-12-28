@@ -1437,6 +1437,25 @@ no-mutation-of-original.
 - **Don't treat `data[P] == {}` as a zero factor.** Present-but-empty means "no
   per-principle override here" → fall back to `fixed_principle`.
 
+### Sala2020_EF holds the published values (0.5.6)
+
+Until 0.5.6 `boundary_sets.json` held rounded placeholders, seven of them 7 to 40
+times too low, and no screen said so. All 16 are now the published global values
+(Table 3 of Sala et al. 2020), `provisional: false`, pinned with their units by
+`tests/test_aesa_sala2020_boundaries.py`.
+
+- **Land use is the one value not from Table 3.** The paper gives it as 1.27e13 kg
+  soil loss; EF reports Pt, so `pb_value` is 3.98e15 Pt from the JRC table named in
+  its `source` field. Don't put the soil-loss number in `pb_value`, and don't
+  describe a conversion between the two.
+- `zone_of_uncertainty` is `[pb, 2 x pb]`, the paper's definition. The engine does
+  not read it: `_zone_for_sr` classifies on SR 1 and 2.
+- Table 3 was built with EF reference package 2.0 and MApper pairs it with EF v3.1
+  results. The set's `note` says so in the glossary.
+- `PlanetaryBoundary.source` and `BoundarySet.note` are display only.
+- Results do not record which values they used. Old ones can only be told by
+  `allocated_sos / total_sharing_factor`, which gives the boundary back.
+
 ### Ryberg2018_PBLCIA is a structure-only scaffold (Patch 2c)
 
 A second boundary set — `Ryberg2018_PBLCIA` (Ryberg et al. 2018 PB-LCIA) — ships

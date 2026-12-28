@@ -59,6 +59,13 @@ deleting it in the PR that resolves it.
 - [ ] `mapper-frontend/src/utils/methodLabels.ts` contains a raw NUL character
   (GitHub shows the file as binary).
 - [ ] Archetype includes in Excel export and import.
+- [ ] AESA results carry no compute stamp and no boundary values, so a saved
+  session or workbook from before 0.5.6 is not marked as using the old
+  placeholder boundaries. Simplest: compare `allocated_sos /
+  total_sharing_factor` with the current `pb_value` when a session opens (not
+  for climate change on a carbon budget).
+- [ ] `status_2023` in `boundary_sets.json` is read by nothing and names no
+  source. Source it or remove it.
 - [ ] Known limits: Material Flows ignores time-varying parameters and global
   levers (also in `ToDo.md`); single product ignores global levers in every
   path.

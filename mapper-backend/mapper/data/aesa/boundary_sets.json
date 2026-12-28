@@ -1,22 +1,23 @@
 {
-  "_notice": "Boundary values are provisional approximations of Sala et al. 2020 PB-EF. Refine with exact Table 3 values before publishing results.",
+  "_notice": "Sala2020_EF holds the published global yearly boundaries of Table 3 in Sala et al. (2020), J. Environ. Manage. 269: 110686. Land use is the exception: Table 3 gives it as 1.27e13 kg soil loss, while EF reports land use in Pt, so its value (3.98e15 Pt) is from the JRC table \"Set of PB factors used in Environmental Footprint (3.0)\" (E. Sanyé Mengual, European Resources Forum, 1 December 2022); see its source field. Table 3 was built with EF reference package 2.0, while MApper compares it with EF v3.1 results. zone_of_uncertainty is one to two times the boundary (section 2.2.4 of the paper). The Ryberg set has its own notice.",
   "sets": [
     {
       "id": "Sala2020_EF",
       "name": "Sala et al. 2020: PB-EF",
       "source": "Sala, S., et al. (2020). Environmental sustainability of European production and consumption assessed against planetary boundaries. J. Environ. Manage. 269: 110686.",
+      "note": "These boundaries were derived with EF reference package 2.0; MApper compares them with EF v3.1 results.",
       "boundaries": {
         "climate_change": {
           "id": "climate_change",
           "name": "Climate change",
           "control_variable": "CO2 concentration",
           "ef_indicator": "climate change",
-          "pb_value": 8.0e12,
+          "pb_value": 6.81e12,
           "unit": "kg CO2 eq/yr",
-          "zone_of_uncertainty": [8.0e12, 1.6e13],
+          "zone_of_uncertainty": [6.81e12, 1.362e13],
           "boundary_type": "cumulative",
           "status_2023": "exceeded",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "GWP100"
         },
         "acidification": {
@@ -24,12 +25,12 @@
           "name": "Acidification",
           "control_variable": "H+ deposition",
           "ef_indicator": "acidification",
-          "pb_value": 1.0e12,
+          "pb_value": 1.00e12,
           "unit": "mol H+ eq/yr",
-          "zone_of_uncertainty": [1.0e12, 2.0e12],
+          "zone_of_uncertainty": [1.00e12, 2.0e12],
           "boundary_type": "flow",
           "status_2023": "regional",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "AP"
         },
         "ecotoxicity_freshwater": {
@@ -37,12 +38,12 @@
           "name": "Ecotoxicity, freshwater",
           "control_variable": "Comparative toxic units for ecosystems",
           "ef_indicator": "ecotoxicity: freshwater",
-          "pb_value": 1.0e13,
+          "pb_value": 1.31e14,
           "unit": "CTUe/yr",
-          "zone_of_uncertainty": [1.0e13, 2.0e13],
+          "zone_of_uncertainty": [1.31e14, 2.62e14],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "ETfw"
         },
         "resource_use_fossils": {
@@ -50,12 +51,12 @@
           "name": "Resource use, fossils",
           "control_variable": "Abiotic depletion, fossil fuels",
           "ef_indicator": "energy resources: non-renewable",
-          "pb_value": 3.0e14,
+          "pb_value": 2.24e14,
           "unit": "MJ/yr",
-          "zone_of_uncertainty": [3.0e14, 6.0e14],
+          "zone_of_uncertainty": [2.24e14, 4.48e14],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "ADPf"
         },
         "eutrophication_freshwater": {
@@ -63,12 +64,12 @@
           "name": "Eutrophication, freshwater",
           "control_variable": "P flow to freshwater",
           "ef_indicator": "eutrophication: freshwater",
-          "pb_value": 5.8e9,
+          "pb_value": 5.81e9,
           "unit": "kg P eq/yr",
-          "zone_of_uncertainty": [5.8e9, 1.2e10],
+          "zone_of_uncertainty": [5.81e9, 1.162e10],
           "boundary_type": "flow",
           "status_2023": "exceeded",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "EPf"
         },
         "eutrophication_marine": {
@@ -76,12 +77,12 @@
           "name": "Eutrophication, marine",
           "control_variable": "N flow to marine",
           "ef_indicator": "eutrophication: marine",
-          "pb_value": 2.9e11,
+          "pb_value": 2.01e11,
           "unit": "kg N eq/yr",
-          "zone_of_uncertainty": [2.9e11, 5.8e11],
+          "zone_of_uncertainty": [2.01e11, 4.02e11],
           "boundary_type": "flow",
           "status_2023": "exceeded",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "EPm"
         },
         "eutrophication_terrestrial": {
@@ -89,12 +90,12 @@
           "name": "Eutrophication, terrestrial",
           "control_variable": "Reactive N deposition",
           "ef_indicator": "eutrophication: terrestrial",
-          "pb_value": 6.1e12,
+          "pb_value": 6.13e12,
           "unit": "mol N eq/yr",
-          "zone_of_uncertainty": [6.1e12, 1.2e13],
+          "zone_of_uncertainty": [6.13e12, 1.226e13],
           "boundary_type": "flow",
           "status_2023": "regional",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "EPt"
         },
         "human_toxicity_cancer": {
@@ -102,12 +103,12 @@
           "name": "Human toxicity, cancer",
           "control_variable": "Comparative toxic units for humans",
           "ef_indicator": "human toxicity: carcinogenic",
-          "pb_value": 9.6e4,
+          "pb_value": 9.62e5,
           "unit": "CTUh/yr",
-          "zone_of_uncertainty": [9.6e4, 1.9e5],
+          "zone_of_uncertainty": [9.62e5, 1.924e6],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "HTPc"
         },
         "human_toxicity_non_cancer": {
@@ -115,12 +116,12 @@
           "name": "Human toxicity, non-cancer",
           "control_variable": "Comparative toxic units for humans",
           "ef_indicator": "human toxicity: non-carcinogenic",
-          "pb_value": 5.4e5,
+          "pb_value": 4.10e6,
           "unit": "CTUh/yr",
-          "zone_of_uncertainty": [5.4e5, 1.1e6],
+          "zone_of_uncertainty": [4.10e6, 8.2e6],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "HTPnc"
         },
         "ionising_radiation": {
@@ -128,12 +129,12 @@
           "name": "Ionising radiation",
           "control_variable": "Human exposure, ionising radiation",
           "ef_indicator": "ionising radiation: human health",
-          "pb_value": 5.3e13,
+          "pb_value": 5.27e14,
           "unit": "kBq U-235 eq/yr",
-          "zone_of_uncertainty": [5.3e13, 1.0e14],
+          "zone_of_uncertainty": [5.27e14, 1.054e15],
           "boundary_type": "flow",
           "status_2023": "safe",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "IRP"
         },
         "land_use": {
@@ -141,12 +142,13 @@
           "name": "Land use",
           "control_variable": "Soil quality index",
           "ef_indicator": "land use",
-          "pb_value": 1.0e14,
+          "pb_value": 3.98e15,
           "unit": "Pt/yr",
-          "zone_of_uncertainty": [1.0e14, 2.0e14],
+          "zone_of_uncertainty": [3.98e15, 7.96e15],
           "boundary_type": "flow",
           "status_2023": "exceeded",
-          "provisional": true,
+          "provisional": false,
+          "source": "Value in Pt (3.98e15 Pt, 5.75e5 Pt per capita): European Commission JRC, table \"Set of PB factors used in Environmental Footprint (3.0)\", slides by E. Sanyé Mengual, European Resources Forum, 1 December 2022, https://www.umweltbundesamt.de/system/files/medien/3521/dokumente/20221201_-_pbs_consumption_footprint_erf_final.pdf. Table 3 of Sala et al. (2020) gives the same boundary as 1.27e13 kg soil loss.",
           "conventional_acronym": "LU"
         },
         "resource_use_minerals_metals": {
@@ -154,12 +156,12 @@
           "name": "Resource use, minerals and metals",
           "control_variable": "Abiotic depletion, elements",
           "ef_indicator": "material resources: metals/minerals",
-          "pb_value": 2.4e8,
+          "pb_value": 2.19e8,
           "unit": "kg Sb eq/yr",
-          "zone_of_uncertainty": [2.4e8, 4.8e8],
+          "zone_of_uncertainty": [2.19e8, 4.38e8],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "ADPmm"
         },
         "ozone_depletion": {
@@ -167,12 +169,12 @@
           "name": "Ozone depletion",
           "control_variable": "Stratospheric O3 concentration",
           "ef_indicator": "ozone depletion",
-          "pb_value": 5.4e7,
+          "pb_value": 5.39e8,
           "unit": "kg CFC-11 eq/yr",
-          "zone_of_uncertainty": [5.4e7, 1.1e8],
+          "zone_of_uncertainty": [5.39e8, 1.078e9],
           "boundary_type": "flow",
           "status_2023": "safe",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "ODP"
         },
         "particulate_matter": {
@@ -180,12 +182,12 @@
           "name": "Particulate matter",
           "control_variable": "PM2.5 disease incidence",
           "ef_indicator": "particulate matter formation",
-          "pb_value": 5.0e5,
+          "pb_value": 5.16e5,
           "unit": "disease incidence/yr",
-          "zone_of_uncertainty": [5.0e5, 1.0e6],
+          "zone_of_uncertainty": [5.16e5, 1.032e6],
           "boundary_type": "flow",
           "status_2023": "increasing_risk",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "PM"
         },
         "photochemical_ozone_formation": {
@@ -193,12 +195,12 @@
           "name": "Photochemical ozone formation",
           "control_variable": "Tropospheric O3 formation",
           "ef_indicator": "photochemical oxidant formation: human health",
-          "pb_value": 4.1e11,
+          "pb_value": 4.07e11,
           "unit": "kg NMVOC eq/yr",
-          "zone_of_uncertainty": [4.1e11, 8.2e11],
+          "zone_of_uncertainty": [4.07e11, 8.14e11],
           "boundary_type": "flow",
           "status_2023": "regional",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "POCP"
         },
         "water_use": {
@@ -206,12 +208,12 @@
           "name": "Water use",
           "control_variable": "Blue water consumption",
           "ef_indicator": "water use",
-          "pb_value": 1.8e13,
+          "pb_value": 1.82e14,
           "unit": "m3 depriv./yr",
-          "zone_of_uncertainty": [1.8e13, 3.6e13],
+          "zone_of_uncertainty": [1.82e14, 3.64e14],
           "boundary_type": "flow",
           "status_2023": "regional",
-          "provisional": true,
+          "provisional": false,
           "conventional_acronym": "WU"
         }
       }

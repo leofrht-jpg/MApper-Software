@@ -82,6 +82,13 @@ biosphere flow rejection, scope-value enum, prospective-database
 translation, parameter scenario lookup, etc.) continue to fire
 per item inside the existing single-product handlers.
 
+### Items follow the database year
+
+Archetype items go through `calculate_archetype_lca`, so on a prospective database
+their learning rates, milestones, rebound and keyframed parameters resolve at its
+registry year. A static comparison uses the quantities as entered and shows ONE
+`<ForegroundYearNote>` for all items. The export's Items table carries it per item.
+
 ### `<MultiItemSelector>` (Patch 4AG.2)
 
 Reusable selector at `src/components/shared/MultiItemSelector.tsx`.

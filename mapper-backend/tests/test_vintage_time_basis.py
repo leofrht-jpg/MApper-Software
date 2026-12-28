@@ -523,9 +523,8 @@ def _route_fixtures(monkeypatch, project="vintage-route-test"):
     sim = acceptance_sim()
     plain = Archetype(id="arc-plain", name="Car", bom=[
         stage("e", "End of Life", "outflows", [mat("p1", "Steel scrap", "steel_eol", qty=5.0)])])
-    # Two year-dependent end-of-life rows: a learning rate (which the static
-    # pipeline ignores without a lever, as it always has, and Material Flows
-    # applies) and a keyframed parameter (which the static pipeline resolves
+    # Two year-dependent end-of-life rows: a learning rate (which both the
+    # static pipeline and Material Flows apply) and a keyframed parameter (which the static pipeline resolves
     # and Material Flows, handed pre-resolved archetypes, cannot see).
     station = Archetype(id="arc-st", name="Station", bom=[
         stage("e", "End of Life", "outflows", [

@@ -35,6 +35,7 @@ import {
 } from '../components/uncertainty/MultiItemUncertainty'
 import { exportMonteCarloMulti } from '../api/client'
 import { CoverageGapNote } from '../components/authored/CoverageMarkers'
+import { ForegroundYearNote } from '../components/impact/ForegroundYearNote'
 import { exportMonteCarlo, getPedigreeCoverage, type PedigreeCoverage } from '../api/client'
 import { indicatorLabel } from '../utils/methodLabels'
 import { IDENTIFIER_INPUT_PROPS } from '../components/ui/identifierInput'
@@ -334,6 +335,7 @@ export function MonteCarloPage({ onNavigate }: Props) {
           >
             <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
               <LowerBoundNote result={result} />
+              <ForegroundYearNote items={[result]} testId="mc-foreground" />
               <CoverageGapNote gaps={result.coverage_gaps} testId="mc-coverage-note" />
 
               {flagged.length > 0 && (
@@ -758,6 +760,12 @@ function MultiItemMode({
             }
           >
             <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
+              <ForegroundYearNote
+                items={result.items.map((it) => ({
+                  ...it, foreground_year: result.foreground_year, compute_database: result.compute_database,
+                }))}
+                testId="mc-multi-foreground"
+              />
               {result.items.map((it) => (
                 <CoverageGapNote
                   key={it.archetype_id}

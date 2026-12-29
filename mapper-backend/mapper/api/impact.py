@@ -29,9 +29,10 @@ import uuid
 from typing import Any
 
 import bw2data
-from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from mapper.api import tasks as task_registry
+from mapper.api.project_guard import verify_project_state
 from mapper.api.tasks import CancelledOperation
 from mapper.models.schemas import (
     ArchetypeLCACalculateResult,
@@ -200,7 +201,7 @@ def _year_to_database_map(
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
-@router.post("/calculate")
+@router.post("/calculate", dependencies=[Depends(verify_project_state)])
 async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
     mode = (body.mode or "").lower()
     if mode not in {"static", "projected"}:
@@ -836,7 +837,7 @@ def _progress_runner(
     return runner
 
 
-@router.post("/calculate-scenarios")
+@router.post("/calculate-scenarios", dependencies=[Depends(verify_project_state)])
 async def post_calculate_scenarios(body: ImpactAssessmentRequest) -> dict[str, dict[str, str]]:
     """Launch the impact pipeline once per scenario.
 

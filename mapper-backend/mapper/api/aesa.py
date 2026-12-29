@@ -363,7 +363,7 @@ def _resolve_config(body: AESAComputeRequest) -> AESAConfiguration:
     return AESAConfiguration(**raw)
 
 
-@router.post("/compute", response_model=AESAComputeResult)
+@router.post("/compute", response_model=AESAComputeResult, dependencies=[Depends(verify_project_state)])
 async def post_compute(body: AESAComputeRequest) -> AESAComputeResult:
     from mapper.core.compute_metrics import measure_compute
     meter = measure_compute()

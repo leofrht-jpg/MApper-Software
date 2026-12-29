@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Fixed
+
+- A calculation (LCA, multi-item comparison, fleet impact assessment, AESA) is refused when the project open in the window is not the one open in the backend, instead of being calculated on the other project. MApper then updates the project shown in the window.
+
 ## [0.5.6] — 2026-12-28
 
 ### Changed

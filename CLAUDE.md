@@ -501,6 +501,12 @@ linkage to a project:
 - `POST /api/bom/archetypes`
 - `POST /api/bom/archetypes/import`
 
+**Calculations are guarded too** (0.5.7), because a run on the wrong project
+returns plausible numbers: `POST /api/lca/calculate-archetype`,
+`/api/lca/calculate-multi-product`, `/api/impact/calculate`,
+`/api/impact/calculate-scenarios`, `/api/aesa/compute`. The check runs when the
+request starts; a switch during a run is not caught (see `ToDo.md`).
+
 **Endpoints intentionally NOT guarded**: per-system writes that
 take a `{system_id}` path parameter. These self-protect because
 `_get_system()` raises 404 if the id isn't in the bw2-current

@@ -742,9 +742,7 @@ async function requestCoded<T>(path: string, options: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (res.ok) return res.json()
   const body = await res.text()
-  if (res.status === 409 && body.includes('project_state_mismatch') && _onProjectMismatch) {
-    _onProjectMismatch(_extractDetail(body))
-  }
+  _projectMismatch(res.status, body)
   try {
     const detail = JSON.parse(body)?.detail
     if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.error === 'string') {
@@ -791,6 +789,21 @@ export function configureProjectGuard(
   _onProjectMismatch = onMismatch
 }
 
+/** When a refusal is the project guard's 409: start the project re-sync and return the
+ *  backend's message, to show instead of the raw JSON answer. Null for any other failure. */
+function _projectMismatch(status: number, body: string): string | null {
+  if (status !== 409 || !body.includes('project_state_mismatch')) return null
+  let message = _extractDetail(body)
+  try {
+    const m = JSON.parse(body)?.detail?.message
+    if (typeof m === 'string' && m) message = m
+  } catch {
+    // not JSON: keep the text as it came
+  }
+  _onProjectMismatch?.(message)
+  return message
+}
+
 function _withProjectHeader(options?: RequestInit): RequestInit {
   // `cache: 'no-store'` is load-bearing, not a nicety. The API serves dynamic
   // data with NO cache directives, and read/write live on different URLs (e.g.
@@ -833,11 +846,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (!res.ok) {
     const body = await res.text()
-    if (res.status === 409 && body.includes('project_state_mismatch')) {
-      // Surface the mismatch; consumer (projectStore) will re-sync.
-      if (_onProjectMismatch) _onProjectMismatch(_extractDetail(body))
-    }
-    throw new HttpError(res.status, _extractDetail(body))
+    throw new HttpError(res.status, _projectMismatch(res.status, body) ?? _extractDetail(body))
   }
   return res.json()
 }
@@ -3838,7 +3847,7 @@ export async function startImpactCalculation(body: ImpactAssessmentRequest): Pro
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(`POST /impact/calculate failed: ${res.status} ${detail}`)
+    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -3856,7 +3865,7 @@ export async function startImpactScenarios(
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(`POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
+    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -4614,7 +4623,10 @@ async function _aesaJson<T>(path: string, init?: RequestInit): Promise<T> {
   // `cache: 'no-store'` (the template list is one URL for every project, so a
   // webview could answer it from cache with the previous project's list).
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(init))
-  if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path} failed: ${res.status} ${await res.text()}`)
+  if (!res.ok) {
+    const body = await res.text()
+    throw new Error(_projectMismatch(res.status, body) ?? `${init?.method ?? 'GET'} ${path} failed: ${res.status} ${body}`)
+  }
   return res.json()
 }
 

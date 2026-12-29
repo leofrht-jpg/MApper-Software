@@ -28,7 +28,10 @@ outside the repository; this file holds items recorded from work done in it.
   but only 13 write routes check it (409 on mismatch): `POST /dsm/systems`,
   `/bom/archetypes`, `/bom/archetypes/import`, `/aesa/configurations`,
   `/aesa/sessions`, `/parameters/import`, `/parameters/table/scenarios`, and the
-  authored-database writes. The other 121 POST/PUT/PATCH/DELETE routes ignore
+  authored-database writes. Since 0.5.7 five calculation routes check it too:
+  `/lca/calculate-archetype`, `/lca/calculate-multi-product`,
+  `/impact/calculate`, `/impact/calculate-scenarios`, `/aesa/compute`. The
+  other POST/PUT/PATCH/DELETE routes ignore
   the header and act on the backend's current Brightway project. Verified:
   `PUT /project-settings` with a mismatching header returns 200 and saves under
   the backend's project. Routes scoped by an id usually 404 on a mismatch
@@ -52,6 +55,15 @@ outside the repository; this file holds items recorded from work done in it.
   request work, but it changes the global current project for every later
   request, which is the opposite of what the 409 guard does. Decide one
   policy.
+- [ ] **A project switch during a calculation mixes two projects.** The project
+  guard checks when the request starts; the calculation reads the current
+  project again later, and `POST /projects/switch` does not wait for it.
+  Measured on synthetic projects: a request that waited for `compute_lock`
+  (`heavy.run_heavy`) returned the other project's score, one multi-item table
+  held items from two projects, and one fleet run took 2030 from one project
+  and 2040 and 2050 from the other (`impact.post_calculate` `_run`, a thread
+  that takes no lock). Suggested: read the project once at the start and
+  refuse a switch, or stop the run, while a calculation is in flight.
 - [ ] **Most long calculations have no Stop at all.** The cancel route works
   since fix/0.3.1-cancel-route, and two long operations honour it: Monte Carlo
   (single and paired; checked every iteration) and system-level Prospective

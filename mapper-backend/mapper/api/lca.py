@@ -18,10 +18,11 @@ from typing import Any, Callable, NamedTuple
 import bw2data
 
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
 from mapper.api.heavy import run_heavy
+from mapper.api.project_guard import verify_project_state
 from mapper.core.bw2_wrapper import (
     MultiDBPersistentRunner,
     PersistentLCARunner,
@@ -666,7 +667,8 @@ def refuse_superstructure_database(name: str | None) -> None:
         )
 
 
-@router.post("/lca/calculate-archetype", response_model=ArchetypeLCACalculateResult)
+@router.post("/lca/calculate-archetype", response_model=ArchetypeLCACalculateResult,
+             dependencies=[Depends(verify_project_state)])
 async def calculate_archetype_lca(body: ArchetypeLCACalculateRequest) -> ArchetypeLCACalculateResult:
     return await run_heavy(_calculate_archetype_lca_sync, body=body)
 
@@ -2483,7 +2485,8 @@ def disambiguate_item_labels(
     return out
 
 
-@router.post("/lca/calculate-multi-product", response_model=MultiProductLCAResult)
+@router.post("/lca/calculate-multi-product", response_model=MultiProductLCAResult,
+             dependencies=[Depends(verify_project_state)])
 async def calculate_multi_product_lca(body: MultiProductLCARequest) -> MultiProductLCAResult:
     """Compute N independent LCAs (mixed archetype + activity items)
     for side-by-side comparison.

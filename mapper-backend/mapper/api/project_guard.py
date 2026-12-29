@@ -23,6 +23,12 @@ header against the backend's actual ``bw2data.projects.current`` and
 returns **409 Conflict** with a clear error on mismatch. The frontend
 catches the 409 and triggers a project re-sync.
 
+The calculation routes carry it too: a calculation on another project than the
+caller believes returns plausible, wrong numbers. The check runs once, when the
+request starts; it does not stop a project switch during a long calculation.
+A route that other code calls as a plain function takes it in ``dependencies``,
+not as an argument.
+
 Apply via:
 
     @router.post("/foo", dependencies=[Depends(verify_project_state)])

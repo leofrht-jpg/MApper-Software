@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pydantic import ValidationError
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File
 
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project, verify_project_state
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -30,6 +30,7 @@ from openpyxl.utils import get_column_letter
 from mapper.api.impact import _TASKS as IMPACT_TASKS, _TASK_LOCK as IMPACT_LOCK
 from mapper.api.dsm import _current_project, _get_system
 from mapper.core import aesa_session_storage, aesa_storage, sharing_preset_storage
+from mapper.core import project_gate
 from mapper.core import method_provenance as _mprov_mod
 from mapper.core.aesa_engine import (
     AESAEngine,
@@ -363,7 +364,8 @@ def _resolve_config(body: AESAComputeRequest) -> AESAConfiguration:
     return AESAConfiguration(**raw)
 
 
-@router.post("/compute", response_model=AESAComputeResult, dependencies=[Depends(verify_project_state)])
+@router.post("/compute", response_model=AESAComputeResult, dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("AESA")
 async def post_compute(body: AESAComputeRequest) -> AESAComputeResult:
     from mapper.core.compute_metrics import measure_compute
     meter = measure_compute()

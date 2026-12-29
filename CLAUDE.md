@@ -504,8 +504,20 @@ linkage to a project:
 **Calculations are guarded too** (0.5.7), because a run on the wrong project
 returns plausible numbers: `POST /api/lca/calculate-archetype`,
 `/api/lca/calculate-multi-product`, `/api/impact/calculate`,
-`/api/impact/calculate-scenarios`, `/api/aesa/compute`. The check runs when the
-request starts; a switch during a run is not caught (see `ToDo.md`).
+`/api/impact/calculate-scenarios`, `/api/aesa/compute`, through
+`Depends(verify_calculation_project)`.
+
+**A calculation and a project change never overlap** (`mapper/core/project_gate.py`).
+A calculation registers before it waits for `compute_lock` or starts its thread,
+in the same step as the name check, until it ends; a project change enters only
+when none is registered. Whoever comes second gets a 409 `project_busy`, which
+must NOT resync the frontend. New code:
+- a long calculation goes through `run_heavy(..., calculation="...")`, or carries
+  `@project_gate.calculates("...")`; work that goes on in a thread also needs
+  `project_gate.handed_to_thread(...)`;
+- anything that calls `set_current` or `copy_project` carries
+  `@changes_project("...")` or runs in `with project_change("...")`, OUTSIDE the
+  Brightway write lock. `tests/test_project_gate.py` scans the source for it.
 
 **Endpoints intentionally NOT guarded**: per-system writes that
 take a `{system_id}` path parameter. These self-protect because

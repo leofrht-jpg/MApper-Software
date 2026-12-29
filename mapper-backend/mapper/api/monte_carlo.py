@@ -32,6 +32,7 @@ from mapper.api.heavy import run_heavy
 from mapper.api import tasks as task_registry
 from mapper.api.tasks import CancelledOperation
 from mapper.core import monte_carlo_engine as mce
+from mapper.core import project_gate
 from mapper.core.method_labels import display_method
 from mapper.core.monte_carlo_engine import (
     UncertaintyConfigError,
@@ -1512,7 +1513,7 @@ async def get_pedigree_coverage(
     reports how much of the ANSWER is assessed, which is where the next hour of
     scoring is worth spending and what makes a reported GSD^2 legible.
     """
-    return await run_heavy(_get_pedigree_coverage_sync, archetype_id=archetype_id, method=method, scope=scope, compute_database=compute_database)
+    return await run_heavy(_get_pedigree_coverage_sync, archetype_id=archetype_id, method=method, scope=scope, compute_database=compute_database, calculation="uncertainty coverage")
 
 
 def _get_pedigree_coverage_sync(
@@ -1617,6 +1618,7 @@ def _validate_methods_registered(methods: list[list[str]]) -> None:
 
 
 @router.post("/lca/monte-carlo", response_model=MonteCarloStartResponse)
+@project_gate.calculates("Monte Carlo")
 async def post_monte_carlo(body: MonteCarloRequest) -> MonteCarloStartResponse:
     from mapper.api.lca import refuse_superstructure_database
     from mapper.api.parameters import validate_parameter_scenarios
@@ -1664,12 +1666,14 @@ async def post_monte_carlo(body: MonteCarloRequest) -> MonteCarloStartResponse:
     # WS-oriented `_TaskState` and a zero-arg closure. Passing the closure
     # alone raised `run_in_thread() missing 1 required positional argument`
     # on every call, so the endpoint 500'd before any sampling began.
-    threading.Thread(target=work, daemon=True).start()
+    with project_gate.handed_to_thread("Monte Carlo", work) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return MonteCarloStartResponse(task_id=task_id)
 
 
 
 @router.post("/lca/monte-carlo/multi", response_model=MonteCarloStartResponse)
+@project_gate.calculates("Monte Carlo")
 async def post_monte_carlo_multi(body: MonteCarloMultiRequest) -> MonteCarloStartResponse:
     from mapper.api.lca import refuse_superstructure_database
     from mapper.api.parameters import validate_parameter_scenarios
@@ -1713,7 +1717,8 @@ async def post_monte_carlo_multi(body: MonteCarloMultiRequest) -> MonteCarloStar
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=work, daemon=True).start()
+    with project_gate.handed_to_thread("Monte Carlo", work) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return MonteCarloStartResponse(task_id=task_id)
 
 

@@ -19,6 +19,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 
+from mapper.core import project_gate
 from mapper.core.demo_project import (
     DEMO_DB_NAME,
     DEMO_PROJECT_NAME,
@@ -52,6 +53,7 @@ async def demo_status() -> dict:
 
 
 @router.post("/load")
+@project_gate.changes_project("demo project setup")
 async def load_demo(rebuild: bool = False) -> dict:
     """Build the demo project and make it active.
 

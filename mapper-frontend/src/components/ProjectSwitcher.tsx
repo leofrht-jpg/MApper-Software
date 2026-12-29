@@ -116,6 +116,18 @@ export function ProjectSwitcher() {
     setError(null)
   }
 
+  async function handleSwitch(name: string) {
+    setOpen(false)
+    resetMode()
+    try {
+      await switchProject(name)
+    } catch (e) {
+      // The menu holds the only error line, so open it again to show why.
+      setError(e instanceof Error ? e.message : String(e))
+      setOpen(true)
+    }
+  }
+
   async function handleCreate() {
     const name = inputValue.trim()
     if (!name) {
@@ -332,11 +344,7 @@ export function ProjectSwitcher() {
               projects.map((p) => (
                 <button
                   key={p.name}
-                  onClick={() => {
-                    switchProject(p.name)
-                    setOpen(false)
-                    resetMode()
-                  }}
+                  onClick={() => void handleSwitch(p.name)}
                   style={{
                     width: '100%',
                     padding: '8px 12px',
@@ -485,6 +493,7 @@ export function ProjectSwitcher() {
 
           {error && (
             <div
+              role="alert"
               style={{
                 padding: '8px 12px',
                 borderTop: '1px solid var(--border-subtle)',

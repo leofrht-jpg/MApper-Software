@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from mapper.api.cohort_export import excel_response_from_bytes
 from mapper.core import export_names as en
 from mapper.api.heavy import run_heavy
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project, verify_project_state
 from mapper.core import authored_excel as xl
 from mapper.core import authored_engine as eng
 from mapper.core import authored_storage as store
@@ -175,17 +175,18 @@ async def validate_excel(file: UploadFile = File(...), name: str | None = Query(
     """Dry run: parse and validate the whole workbook and return every error plus a preview.
     Writes nothing."""
     data = await _read_upload(file)
-    _defs, plan = await run_heavy(_plan_sync, _project(), data, name)
+    _defs, plan = await run_heavy(_plan_sync, _project(), data, name, calculation="check of an authored database file")
     return ExcelValidateResponse(
         ok=plan.ok, errors=[ExcelErrorItem(**e.as_dict()) for e in plan.errors],
         warnings=plan.warnings, preview=plan.preview,
     )
 
 
-@router.post("/excel/import", response_model=ExcelImportResponse, dependencies=[Depends(verify_project_state)])
+@router.post("/excel/import", response_model=ExcelImportResponse,
+             dependencies=[Depends(verify_calculation_project)])
 async def import_excel(file: UploadFile = File(...), name: str | None = Query(None)) -> ExcelImportResponse:
     data = await _read_upload(file)
-    return await run_heavy(_import_sync, _project(), data, name)
+    return await run_heavy(_import_sync, _project(), data, name, calculation="import of an authored database file")
 
 
 @router.get("/{name}/export")

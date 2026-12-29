@@ -55,15 +55,19 @@ outside the repository; this file holds items recorded from work done in it.
   request work, but it changes the global current project for every later
   request, which is the opposite of what the 409 guard does. Decide one
   policy.
-- [ ] **A project switch during a calculation mixes two projects.** The project
-  guard checks when the request starts; the calculation reads the current
-  project again later, and `POST /projects/switch` does not wait for it.
-  Measured on synthetic projects: a request that waited for `compute_lock`
-  (`heavy.run_heavy`) returned the other project's score, one multi-item table
-  held items from two projects, and one fleet run took 2030 from one project
-  and 2040 and 2050 from the other (`impact.post_calculate` `_run`, a thread
-  that takes no lock). Suggested: read the project once at the start and
-  refuse a switch, or stop the run, while a calculation is in flight.
+- [ ] **A project switch can still move a database job into another project.**
+  Calculations are covered (`core/project_gate.py`); these jobs are not, and each
+  reads the current project again after its start:
+  - **pLCA generation** holds the Brightway write lock only while it writes. A
+    switch during the setup or the calculations sends the databases to the new
+    project, while the registry and the search index use the old one.
+  - **ecoinvent import** takes the lock at the start of its thread and keeps it,
+    so a switch gets in only before that, for example while it waits.
+  - **LCIA install**: custom, downloaded and ecoinvent-file installs read the
+    file, and link its flows, before they take the lock.
+  - The subsystem routes and the demo load change the project WITHOUT the write
+    lock, so they can also do it while one of these jobs writes.
+  Suggested: register the three jobs with the gate, under their own name.
 - [ ] **Most long calculations have no Stop at all.** The cancel route works
   since fix/0.3.1-cancel-route, and two long operations honour it: Monte Carlo
   (single and paired; checked every iteration) and system-level Prospective

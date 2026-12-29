@@ -32,7 +32,7 @@ import bw2data
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from mapper.api import tasks as task_registry
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project
 from mapper.api.tasks import CancelledOperation
 from mapper.models.schemas import (
     ArchetypeLCACalculateResult,
@@ -54,6 +54,7 @@ from mapper.api.bom import (
 )
 from mapper.api.dsm import _get_or_create_state, _get_system, simulate_for_scenario
 from mapper.models.dsm_schemas import BASE_SCENARIO_ID, get_scenario
+from mapper.core import project_gate
 from mapper.core import export_names as en
 from mapper.core import plca_storage
 from mapper.core.bom_engine import iter_all_materials, validation_error_count
@@ -201,7 +202,8 @@ def _year_to_database_map(
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
-@router.post("/calculate", dependencies=[Depends(verify_project_state)])
+@router.post("/calculate", dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("fleet impact assessment")
 async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
     mode = (body.mode or "").lower()
     if mode not in {"static", "projected"}:
@@ -766,7 +768,8 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread("fleet impact assessment", _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return {"task_id": task_id}
 
 
@@ -837,7 +840,8 @@ def _progress_runner(
     return runner
 
 
-@router.post("/calculate-scenarios", dependencies=[Depends(verify_project_state)])
+@router.post("/calculate-scenarios", dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("fleet impact assessment")
 async def post_calculate_scenarios(body: ImpactAssessmentRequest) -> dict[str, dict[str, str]]:
     """Launch the impact pipeline once per scenario.
 

@@ -742,7 +742,7 @@ async function requestCoded<T>(path: string, options: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (res.ok) return res.json()
   const body = await res.text()
-  _projectMismatch(res.status, body)
+  _projectRefusal(res.status, body)
   try {
     const detail = JSON.parse(body)?.detail
     if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.error === 'string') {
@@ -789,10 +789,15 @@ export function configureProjectGuard(
   _onProjectMismatch = onMismatch
 }
 
-/** When a refusal is the project guard's 409: start the project re-sync and return the
- *  backend's message, to show instead of the raw JSON answer. Null for any other failure. */
-function _projectMismatch(status: number, body: string): string | null {
-  if (status !== 409 || !body.includes('project_state_mismatch')) return null
+/** The message of a refusal about the open project, to show instead of the raw JSON
+ *  answer. Null for any other failure.
+ *  - `project_state_mismatch`: the backend is on another project, so this also starts the re-sync.
+ *  - `project_busy`: a calculation or a project change is running. The open project is
+ *    still the right one: no re-sync, which would drop the results on screen. */
+function _projectRefusal(status: number, body: string): string | null {
+  if (status !== 409) return null
+  const mismatch = body.includes('project_state_mismatch')
+  if (!mismatch && !body.includes('project_busy')) return null
   let message = _extractDetail(body)
   try {
     const m = JSON.parse(body)?.detail?.message
@@ -800,7 +805,7 @@ function _projectMismatch(status: number, body: string): string | null {
   } catch {
     // not JSON: keep the text as it came
   }
-  _onProjectMismatch?.(message)
+  if (mismatch) _onProjectMismatch?.(message)
   return message
 }
 
@@ -846,7 +851,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (!res.ok) {
     const body = await res.text()
-    throw new HttpError(res.status, _projectMismatch(res.status, body) ?? _extractDetail(body))
+    throw new HttpError(res.status, _projectRefusal(res.status, body) ?? _extractDetail(body))
   }
   return res.json()
 }
@@ -916,14 +921,15 @@ async function uploadFile<T>(path: string, file: File): Promise<T> {
   // Patch X1+++ — propagate the project guard header on file uploads
   // too (FormData bodies bypass the request() wrapper).
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader({ method: 'POST', body: form }))
-  if (!res.ok) {
-    const detail = await res.text()
-    if (res.status === 409 && detail.includes('project_state_mismatch')) {
-      if (_onProjectMismatch) _onProjectMismatch(_extractDetail(detail))
-    }
-    throw new Error(detail || `HTTP ${res.status}`)
-  }
+  if (!res.ok) throw await _transferError(res)
   return res.json()
+}
+
+/** The error of a failed file upload or download: a refusal about the project in plain
+ *  words, any other answer as it came. */
+async function _transferError(res: Response): Promise<Error> {
+  const body = await res.text()
+  return new Error(_projectRefusal(res.status, body) ?? (body || `HTTP ${res.status}`))
 }
 
 /**
@@ -945,7 +951,7 @@ export async function downloadCSV(path: string, fallback: string): Promise<void>
   // stock template on the subsystems router) resolve against the client's
   // declared project even if the backend's bw2 current project drifted.
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader({ method: 'POST' }))
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, fallback)
 }
 
@@ -1035,7 +1041,7 @@ export async function exportProject(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, mode }),
   }))
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw await _transferError(res)
   // The licence marker is in the server's name: `Project_full-LICENSED_...`.
   await saveResponse(res, exportName({
     kind: 'Project', subject: name, params: [mode === 'full' ? 'full-LICENSED' : 'modelling'],
@@ -1367,9 +1373,7 @@ async function authoredExcelUpload<T>(path: 'validate' | 'import', file: File, n
   const res = await fetch(`${API_BASE}/authored-databases/excel/${path}${qs}`, _withProjectHeader({ method: 'POST', body: form }))
   if (!res.ok) {
     const detail = await res.text()
-    if (res.status === 409 && detail.includes('project_state_mismatch') && _onProjectMismatch) {
-      _onProjectMismatch(_extractDetail(detail))
-    }
+    _projectRefusal(res.status, detail) // re-syncs if needed; the dialog reads the structured answer itself
     throw new HttpError(res.status, detail || `HTTP ${res.status}`)
   }
   return res.json()
@@ -2665,7 +2669,7 @@ export async function downloadDependencyRulesTemplate(
     `${API_BASE}/dsm/systems/${systemId}/dependency-rules/template?subsystem_id=${encodeURIComponent(subsystemId)}`,
     _withProjectHeader({ method: 'GET' }),
   )
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, templateName('dependency-rules', subsystemName, 'xlsx'))
 }
 
@@ -2688,7 +2692,7 @@ export async function importDependencyRules(
   if (res.status === 200 || res.status === 422) {
     return (await res.json()) as DependencyRuleImportResult
   }
-  throw new Error((await res.text()) || `HTTP ${res.status}`)
+  throw await _transferError(res)
 }
 
 export async function computeSubsystem(
@@ -3212,7 +3216,7 @@ export async function downloadSubsystemCohortMappingTemplate(
     `${API_BASE}/dsm/systems/${systemId}/cohort-mapping/template?subsystem_id=${encodeURIComponent(subsystemId)}`,
     _withProjectHeader({ method: 'GET' }),
   )
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, templateName('cohort-mappings', subsystemName, 'xlsx'))
 }
 
@@ -3232,7 +3236,7 @@ export async function importSubsystemCohortMapping(
   if (res.status === 200 || res.status === 422) {
     return (await res.json()) as SubsystemCohortMappingImportResult
   }
-  throw new Error((await res.text()) || `HTTP ${res.status}`)
+  throw await _transferError(res)
 }
 
 export interface DSMLCARunOptions {
@@ -3847,7 +3851,7 @@ export async function startImpactCalculation(body: ImpactAssessmentRequest): Pro
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate failed: ${res.status} ${detail}`)
+    throw new Error(_projectRefusal(res.status, detail) ?? `POST /impact/calculate failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -3865,7 +3869,7 @@ export async function startImpactScenarios(
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
+    throw new Error(_projectRefusal(res.status, detail) ?? `POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -4625,7 +4629,7 @@ async function _aesaJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(init))
   if (!res.ok) {
     const body = await res.text()
-    throw new Error(_projectMismatch(res.status, body) ?? `${init?.method ?? 'GET'} ${path} failed: ${res.status} ${body}`)
+    throw new Error(_projectRefusal(res.status, body) ?? `${init?.method ?? 'GET'} ${path} failed: ${res.status} ${body}`)
   }
   return res.json()
 }

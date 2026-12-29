@@ -1,8 +1,25 @@
-# Release history, 0.4.0 to 0.5.5
+# Release history, 0.4.0 to 0.5.6
 
 One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
 each release has the full record (steps, checks, the PRs it contains).
 Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
+
+## 0.5.6 (2026-12-29)
+
+- Tag `v0.5.6` on `e0eee29`, published 2026-12-29 13:19 UTC. Release PR #308.
+  Zenodo 10.5281/zenodo.25755641.
+- Corrects results that have to be rerun. Learning rates, milestones and
+  rebound were ignored in most single-product paths and fleet Static, and
+  parameters with values per year stayed at 2025 in the prospective ones
+  (#304). LCA Calculator scores ignored the selected prospective database
+  since 0.1.0-alpha; the page now starts "As linked" (#305). AESA used
+  placeholder Sala 2020 boundaries (#306). A push to main no longer cancels
+  the previous CI run (#307); frontend dependency updates (#302, #303).
+- macOS dmg 350,745,021 bytes, SHA-256 `42dc885d…1ba81fba`; Windows installer
+  328,802,526 bytes, SHA-256 `8ec6b78d…476818c4` (run 52509798479).
+- CHANGELOG and CITATION.cff date it 2026-12-28; the tag is from 2026-12-29.
+- No result of a test on a real Windows machine is recorded.
+- Log: `build-logs/2026-12-29_0.5.6_e0eee29.md`.
 
 ## 0.5.5 (2026-12-21)
 

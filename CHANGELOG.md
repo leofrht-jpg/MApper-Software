@@ -12,6 +12,8 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+## [0.5.6] — 2026-12-28
+
 ### Changed
 
 - Results that use an archetype now say which year its quantities belong to, for example "Foreground quantities at 2040", and the Excel exports carry the same line. When a run has no year (a static single-product, multi-item or Monte Carlo run) and the archetype has learning rates, milestones or rebound, a notice says that the quantities are used as entered.

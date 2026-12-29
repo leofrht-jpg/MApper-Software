@@ -37,13 +37,16 @@ deleting it in the PR that resolves it.
 
 ### Waiting
 
-- [ ] The Windows student (project "Master Thesis") reruns his prospective
-  results on 0.5.5: on 0.5.2 to 0.5.4 they were static (every link fell back,
-  #299). His existing Separate databases need no regeneration. Ask for his
-  mapper.log afterwards, and for `plca_fallback_check.py` output
+- [ ] The Windows student (project "Master Thesis") reruns their prospective
+  results on 0.5.6: on 0.5.2 to 0.5.4 they were static (every link fell back,
+  #299), and before 0.5.6 LCA Calculator scores ignored the selected
+  prospective database (#305) and learning rates, milestones and rebound were
+  not applied (#304). Their existing Separate databases need no regeneration.
+  Ask for their mapper.log afterwards, and for `plca_fallback_check.py` output
   (`~/PhD/MApper-diagnostics/`) if anything still falls back. No test on a
-  real Windows machine since 0.5.0; when possible, test 0.5.5 on the Windows
-  laptop in Denmark (a prospective database and an ecoinvent account import).
+  real Windows machine is recorded since 0.5.0; when possible, test 0.5.6 on
+  the Windows laptop in Denmark (a prospective database and an ecoinvent
+  account import).
 - [ ] First frontend-only PR after #284: check that the required backend checks
   pass on Ubuntu and branch protection accepts them.
 - [ ] Deploy the website if not done yet (MApper-Website #20, merged 2026-12-18).

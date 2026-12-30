@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Added
+
+- A local connector (MCP server) that lets an AI assistant read the project open in MApper and run product, fleet and AESA calculations. It cannot edit anything, and its results are not saved in MApper. For now it works only with the demo project, because ecoinvent has not yet confirmed that results based on its data may be sent to an AI service. It is in the source code (`mapper-mcp`) and not part of the installers yet.
+
 ### Fixed
 
 - A calculation (LCA, multi-item comparison, fleet impact assessment, AESA) is refused when the project open in the window is not the one open in the backend, instead of being calculated on the other project. MApper then updates the project shown in the window.
@@ -19,6 +23,7 @@ at 0.3.1 and is kept from here on.
 - **The project can no longer change while a pLCA generation, an ecoinvent import or an LCIA method install runs.** The change is refused until the job ends or is stopped, with a message that names the job, and these jobs are refused when the project open in the window is not the one open in the backend. Before, the databases or methods could end up in the wrong project, but only if the project was changed while the job ran. A pLCA database that went to the wrong project is in that project's Database Explorer, but not in the list of prospective databases in pLCA Developer. Calculations can still run beside these jobs.
 - pLCA generation, ecoinvent imports and LCIA method installs that MApper refuses because of the open project now say why in a sentence. Before, some showed a technical answer or only "Install failed".
 - When MApper cannot switch project, the project menu now says why. Before, nothing was shown.
+- The LCA Calculator shows the score of an activity also when only one indicator is selected. Before, the score appeared only after building the supply chain tree. The calculated values were correct.
 
 ## [0.5.6] — 2026-12-28
 

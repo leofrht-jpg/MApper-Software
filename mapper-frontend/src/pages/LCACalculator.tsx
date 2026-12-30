@@ -1733,6 +1733,22 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
 
                 {/* Main content */}
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  {/* Score card: always first, whatever the number of activities or indicators */}
+                  <div data-testid="lca-activity-score" style={cardStyle}>
+                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 'var(--tracking-wide)' }}>
+                      {methodPath(activeActResult.method)}
+                    </p>
+                    <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                      <span style={{ fontSize: 'var(--text-2xl)', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
+                        {fmt(activeActResult.score)}
+                      </span>
+                      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{activeActResult.unit}</span>
+                      {scoreYear != null && (
+                        <span data-testid="lca-score-year" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>in {scoreYear}</span>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Single-activity: full contribution analysis panel.
                       Multi-activity: per-activity bar chart (CA only runs for n=1). */}
                   {resultDemand.length === 1 ? (
@@ -1745,19 +1761,6 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     )
                   ) : (
                     <>
-                  {/* Score card */}
-                  <div style={cardStyle}>
-                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 'var(--tracking-wide)' }}>
-                      {methodPath(activeActResult.method)}
-                    </p>
-                    <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                      <span style={{ fontSize: 'var(--text-2xl)', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
-                        {fmt(activeActResult.score)}
-                      </span>
-                      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{activeActResult.unit}</span>
-                    </div>
-                  </div>
-
                   {/* Per-activity contribution bar chart */}
                   {activeActResult.contributions.length > 0 && (
                     <div style={cardStyle}>

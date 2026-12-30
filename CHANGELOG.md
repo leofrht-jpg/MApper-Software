@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Added
+
+- A local connector (MCP server) that lets an AI assistant read the project open in MApper and run product, fleet and AESA calculations. It cannot edit anything, and its results are not saved in MApper. For now it works only with the demo project, because ecoinvent has not yet confirmed that results based on its data may be sent to an AI service. It is in the source code (`mapper-mcp`) and not part of the installers yet.
+
 ### Fixed
 
 - A calculation (LCA, multi-item comparison, fleet impact assessment, AESA) is refused when the project open in the window is not the one open in the backend, instead of being calculated on the other project. MApper then updates the project shown in the window.

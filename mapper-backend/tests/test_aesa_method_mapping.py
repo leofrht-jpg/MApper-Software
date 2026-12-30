@@ -415,6 +415,7 @@ def test_unrelated_method_stays_unmapped() -> None:
 # ── the fixture must match a REAL registry, not just itself ─────────────────
 
 
+@pytest.mark.real_data
 def test_fixture_matches_a_real_ef_v31_registration():
     """The hand-written fixture above is only as good as its fidelity.
 

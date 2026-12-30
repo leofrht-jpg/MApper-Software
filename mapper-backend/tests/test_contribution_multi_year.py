@@ -369,6 +369,7 @@ def _bw2_available() -> tuple[bool, str]:
 _ok, _why = _bw2_available()
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_multi_year_runs_against_static_db_with_no_pattern():
     """When ``compute_database_pattern`` is None every year computes against
@@ -460,6 +461,7 @@ def test_multi_year_runs_against_static_db_with_no_pattern():
     assert [p.year for p in result.trajectory] == [2030, 2050]
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_multi_year_planned_dbs_use_pattern_year_concat():
     """``compute_databases`` in the start response is built as

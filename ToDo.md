@@ -103,9 +103,19 @@ outside the repository; this file holds items recorded from work done in it.
 - [ ] **pageErrorBoundary.test.tsx times out at 5000 ms on a cold first run
   (dynamic import of the whole App).** Seen once in three frontend runs on
   main after #180 (run 1 only); runs 2 and 3 passed. Not investigated.
-- [ ] **`test_content_hash[Battery Circularity]` fails on the developer's
-  machine.** A `live_storage` test that reads the real project, so it skips in
-  CI and in a fresh container and only shows locally. Not investigated.
+- [ ] **`test_content_hash[Battery Circularity]` fails on a copy of the real
+  data.** The BOM hash of the archetype `Battery Pack` changes when it is
+  exported and imported again without any edit (1 of 8 archetypes). It skips
+  without `MAPPER_TEST_DATA_COPY`. Why the hash moves is not investigated.
+- [ ] **Give the tests that need only some ecoinvent database a synthetic one.**
+  They now skip by default (`real_data` marker), so they check nothing in a
+  normal run. A small synthetic world like `tests/_foreground_world.py` can
+  replace the real data in `test_supply_chain_sankey.py` (2),
+  `test_contribution_multi_year.py` (2), `test_contribution_prospective.py` (4),
+  `test_database_fingerprint.py` (1) and `test_contribution_analysis.py` (9 of
+  11; the two clay brick tests check a known ecoinvent result). The other 7 need
+  real data on purpose: `test_content_hash.py` (2),
+  `test_monte_carlo_paired_foreground.py` (4), `test_aesa_method_mapping.py` (1).
 - [ ] **Two backend tests fail only in the cloud container:**
   `test_aesa_export_real_path::test_a_write_failure_is_reported_not_swallowed`
   and `test_reveal_saved_file::test_a_saved_file_is_revealed`. Both fail on

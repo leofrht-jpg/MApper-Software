@@ -532,9 +532,10 @@ linkage to a project:
 returns plausible numbers: `POST /api/lca/calculate-archetype`,
 `/api/lca/calculate-multi-product`, `/api/impact/calculate`,
 `/api/impact/calculate-scenarios`, `/api/aesa/compute`, through
-`Depends(verify_calculation_project)`.
+`Depends(verify_calculation_project)`. So are the routes that start a database job
+(pLCA generation, both ecoinvent imports, the three LCIA installs).
 
-**A calculation and a project change never overlap** (`mapper/core/project_gate.py`).
+**A calculation or a database job, and a project change, never overlap** (`mapper/core/project_gate.py`).
 A calculation registers before it waits for `compute_lock` or starts its thread,
 in the same step as the name check, until it ends; a project change enters only
 when none is registered. Whoever comes second gets a 409 `project_busy`, which
@@ -542,6 +543,11 @@ must NOT resync the frontend. New code:
 - a long calculation goes through `run_heavy(..., calculation="...")`, or carries
   `@project_gate.calculates("...")`; work that goes on in a thread also needs
   `project_gate.handed_to_thread(...)`;
+- a job that writes databases or methods from a thread gets a `DatabaseJob` in
+  `project_gate.py` (its name for the user, and whether it has a Stop), then
+  `@project_gate.runs_database_job(JOB)` on the route and `handed_to_thread(JOB, run)`.
+  Calculations run beside it. `tests/test_database_jobs_gate.py` fails on a route
+  that starts a thread without handing over its registration;
 - anything that calls `set_current` or `copy_project` carries
   `@changes_project("...")` or runs in `with project_change("...")`, OUTSIDE the
   Brightway write lock. `tests/test_project_gate.py` scans the source for it.

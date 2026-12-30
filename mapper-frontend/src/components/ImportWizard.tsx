@@ -17,6 +17,7 @@ import {
   connectToTask,
   getEcoinventImportSummary,
   getTaskState,
+  isProjectRefusal,
   startEcoinventImport,
   startEcoinventLocalImport,
   validateEcoinventCredentials,
@@ -127,7 +128,8 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
   const [importError, setImportError] = useState('')
   // Which kind of failure it is, known where it is raised (never read back from the message text).
   const [importErrorCode, setImportErrorCode] = useState<
-    'import_failed' | 'import_cancelled' | 'import_task_lost' | 'import_failed_after_delete'
+    // null: refused because of the open project. Nothing failed, so the message stands alone, in full.
+    'import_failed' | 'import_cancelled' | 'import_task_lost' | 'import_failed_after_delete' | null
   >('import_failed')
   // The target name already holds a database: what refers to it, shown before any Replace.
   const [exists, setExists] = useState<DatabaseReferences | null>(null)
@@ -311,7 +313,7 @@ export function ImportWizard({ onClose }: ImportWizardProps) {
         setExists(e.data as unknown as DatabaseReferences)
         return
       }
-      setImportErrorCode('import_failed')
+      setImportErrorCode(isProjectRefusal(e) ? null : 'import_failed')
       setImportError(e instanceof Error && e.message ? e.message : 'Import failed')
     }
   }

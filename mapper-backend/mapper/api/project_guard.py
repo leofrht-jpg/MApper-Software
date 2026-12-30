@@ -23,11 +23,12 @@ header against the backend's actual ``bw2data.projects.current`` and
 returns **409 Conflict** with a clear error on mismatch. The frontend
 catches the 409 and triggers a project re-sync.
 
-The calculation routes use ``verify_calculation_project``: a calculation on
-another project than the caller believes returns plausible, wrong numbers. It
-refuses early, and leaves the name with ``core/project_gate.py``, which checks it
-again in the step that registers the calculation; from then on the project cannot
-change until the calculation ends.
+The routes that calculate, and those that start a database job (pLCA generation,
+ecoinvent import, LCIA install), use ``verify_calculation_project``: on another
+project than the caller believes, a calculation returns plausible, wrong numbers
+and a job writes its databases to the wrong place. It refuses early, and leaves
+the name with ``core/project_gate.py``, which checks it again in the step that
+registers the work; from then on the project cannot change until the work ends.
 A route that other code calls as a plain function takes it in ``dependencies``,
 not as an argument.
 
@@ -70,7 +71,8 @@ def verify_project_state(
 async def verify_calculation_project(
     x_mapper_project: str | None = Header(default=None),
 ) -> None:
-    """:func:`verify_project_state` for a calculation route (see the module doc).
+    """:func:`verify_project_state` for a route that calculates or starts a
+    database job (see the module doc).
 
     ``async`` on purpose: a sync dependency runs on a worker thread, where the
     expected name would be set in a copy of the context and lost.

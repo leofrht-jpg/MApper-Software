@@ -8,7 +8,7 @@ attribution requirements of the permissive licenses involved.
 Versions reflect the versions pinned/resolved at the time of public release.
 Transitive dependencies are not exhaustively listed; the authoritative,
 complete trees are `environment.yml` (the pinned conda/pip environment CI
-installs) and `mapper-frontend/package-lock.json`.
+installs), `mapper-frontend/package-lock.json` and `mapper-mcp/package-lock.json`.
 
 > **Note on data.** Third-party *data* (the ecoinvent database and IAM scenario
 > data used by premise) is separately licensed and is **not** bundled with
@@ -73,6 +73,20 @@ ESLint, Tailwind CSS, Vitest, and Testing Library, each under MIT or
 comparable permissive licenses. See `mapper-frontend/package-lock.json` for the
 full resolved tree.
 
+## Node / JavaScript dependencies (MCP server)
+
+Bundled into `mapper-mcp/dist/mapper-mcp.js`:
+
+| Package | Version | License |
+|---|---|---|
+| @modelcontextprotocol/server | 2.6.0 | Apache-2.0 |
+| @modelcontextprotocol/core | 2.6.0 | Apache-2.0 |
+| @opentelemetry/api | 1.9.1 | Apache-2.0 |
+| zod | 4.6.7 | MIT |
+
+Its build and test tooling (not shipped) includes esbuild, TypeScript, Vitest and
+the MCP client. See `mapper-mcp/package-lock.json` for the full resolved tree.
+
 ---
 
 ## Third-party data
@@ -96,7 +110,8 @@ terms.
 
 - Python: `pip-licenses --format=markdown` (or `pip show <pkg>`) within the
   project environment.
-- Node: `npx license-checker --production --summary` within `mapper-frontend/`.
+- Node: `npx license-checker --production --summary` within `mapper-frontend/`
+  and `mapper-mcp/`.
 
 If you find a dependency that is missing or misattributed here, please open an
 issue or contact leo_frht@icloud.com.

@@ -16,6 +16,8 @@ at 0.3.1 and is kept from here on.
 
 - A calculation (LCA, multi-item comparison, fleet impact assessment, AESA) is refused when the project open in the window is not the one open in the backend, instead of being calculated on the other project. MApper then updates the project shown in the window.
 - **The project can no longer change while a calculation runs.** Switching, creating, copying, renaming, deleting or importing a project, exporting another project and loading the demo are refused until the calculation ends or is stopped, with a message that names the calculation. A calculation started while the project is changing is refused too. Before, such a result could mix two projects. This affects earlier results only if the project was changed while a calculation ran.
+- **The project can no longer change while a pLCA generation, an ecoinvent import or an LCIA method install runs.** The change is refused until the job ends or is stopped, with a message that names the job, and these jobs are refused when the project open in the window is not the one open in the backend. Before, the databases or methods could end up in the wrong project, but only if the project was changed while the job ran. A pLCA database that went to the wrong project is in that project's Database Explorer, but not in the list of prospective databases in pLCA Developer. Calculations can still run beside these jobs.
+- pLCA generation, ecoinvent imports and LCIA method installs that MApper refuses because of the open project now say why in a sentence. Before, some showed a technical answer or only "Install failed".
 - When MApper cannot switch project, the project menu now says why. Before, nothing was shown.
 
 ## [0.5.6] — 2026-12-28

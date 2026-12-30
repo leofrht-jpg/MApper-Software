@@ -792,8 +792,8 @@ export function configureProjectGuard(
 /** The message of a refusal about the open project, to show instead of the raw JSON
  *  answer. Null for any other failure.
  *  - `project_state_mismatch`: the backend is on another project, so this also starts the re-sync.
- *  - `project_busy`: a calculation or a project change is running. The open project is
- *    still the right one: no re-sync, which would drop the results on screen. */
+ *  - `project_busy`: a calculation, a database job or a project change is running. The open
+ *    project is still the right one: no re-sync, which would drop the results on screen. */
 function _projectRefusal(status: number, body: string): string | null {
   if (status !== 409) return null
   const mismatch = body.includes('project_state_mismatch')
@@ -807,6 +807,21 @@ function _projectRefusal(status: number, body: string): string | null {
   }
   if (mismatch) _onProjectMismatch?.(message)
   return message
+}
+
+/** The same refusal as an error that keeps its code, for a screen that shows it differently
+ *  from a failure (see `isProjectRefusal`). */
+function _projectRefusalError(status: number, body: string): CodedHttpError | null {
+  const message = _projectRefusal(status, body)
+  if (message === null) return null
+  const code = body.includes('project_state_mismatch') ? 'project_state_mismatch' : 'project_busy'
+  return new CodedHttpError(status, code, message, {})
+}
+
+/** True when a request was refused because of the open project: nothing was started, and the
+ *  message is a sentence for the user. */
+export function isProjectRefusal(e: unknown): boolean {
+  return e instanceof CodedHttpError && (e.code === 'project_busy' || e.code === 'project_state_mismatch')
 }
 
 function _withProjectHeader(options?: RequestInit): RequestInit {
@@ -851,7 +866,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (!res.ok) {
     const body = await res.text()
-    throw new HttpError(res.status, _projectRefusal(res.status, body) ?? _extractDetail(body))
+    throw _projectRefusalError(res.status, body) ?? new HttpError(res.status, _extractDetail(body))
   }
   return res.json()
 }
@@ -3536,6 +3551,8 @@ export async function startPLCAGeneration(body: PLCAGenerateRequest): Promise<PL
   }))
   if (!res.ok) {
     const text = await res.text()
+    const refusal = _projectRefusalError(res.status, text)
+    if (refusal) throw refusal
     // A refusal (unsupported ecoinvent version, no key) carries a sentence
     // meant for the user in `detail`; show that, not the raw JSON.
     let detail: unknown = null
@@ -5124,11 +5141,7 @@ export async function uploadCustomLcaMethod(
     method: 'POST',
     body: fd,
   }))
-  if (!res.ok) {
-    let detail: string
-    try { detail = (await res.json()).detail ?? (await res.text()) } catch { detail = await res.text() }
-    throw new Error(detail || `POST /impact/methods/install-custom failed: ${res.status}`)
-  }
+  if (!res.ok) throw await uploadFailure(res, 'The upload')
   return res.json()
 }
 
@@ -5169,10 +5182,15 @@ export interface EcoinventFileInstallReport {
   skipped: number
 }
 
+/** The error of a failed upload: a refusal about the project keeps its code. */
+async function uploadFailure(res: Response, what: string): Promise<Error> {
+  const text = await res.text().catch(() => '')
+  return _projectRefusalError(res.status, text) ?? new Error(uploadFailureMessage(res, text, what))
+}
+
 /** The message a failed upload response carries, never empty: the backend's `detail`
  *  (a string, or an object with a `message`), else the body, else the status. */
-async function uploadFailureMessage(res: Response, what: string): Promise<string> {
-  const text = await res.text().catch(() => '')
+function uploadFailureMessage(res: Response, text: string, what: string): string {
   let detail: unknown = null
   try { detail = JSON.parse(text)?.detail } catch { /* not JSON */ }
   if (typeof detail === 'string' && detail.trim()) return detail
@@ -5201,7 +5219,7 @@ export async function previewEcoinventLciaFile(
     method: 'POST',
     body: ecoinventFileForm(file, masterData, ecoinventVersion),
   }))
-  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The preview'))
+  if (!res.ok) throw await uploadFailure(res, 'The preview')
   return res.json()
 }
 
@@ -5215,7 +5233,7 @@ export async function installEcoinventLciaFile(
     method: 'POST',
     body: fd,
   }))
-  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The install'))
+  if (!res.ok) throw await uploadFailure(res, 'The install')
   return res.json()
 }
 

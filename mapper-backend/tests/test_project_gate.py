@@ -116,7 +116,7 @@ def world():
                           bom._archetypes, parameters._tables):
                 for p in (a, b):
                     store.pop(p, None)
-            assert gate.state() == {"calculations": [], "project_change": None}
+            assert gate.state() == {"calculations": [], "database_jobs": [], "project_change": None}
 
 
 def _until(condition, what: str) -> None:
@@ -546,7 +546,7 @@ def test_every_project_change_is_refused_during_a_calculation(world, change):
         assert detail["message"] == f"A calculation is running (fleet impact assessment). {MESSAGE}"
         assert bw2data.projects.current == world.a
         assert {p.name for p in bw2data.projects} == before
-    assert gate.state() == {"calculations": [], "project_change": None}
+    assert gate.state() == {"calculations": [], "database_jobs": [], "project_change": None}
 
 
 def test_an_export_of_the_open_project_works_during_a_calculation(world):

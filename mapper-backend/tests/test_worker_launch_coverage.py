@@ -48,6 +48,7 @@ API = BACKEND / "mapper" / "api"
 #: Sites with no test reaching them, each with the reason it is not worth one
 #: YET. Every entry is a real gap, not an exemption on principle -- the point of
 #: the list is that shrinking it is visible and growing it needs a sentence.
+#: Empty since tests/test_database_jobs_gate.py drives the last three.
 #: Covered ONLY where a bw2 technosphere exists. Their tests skip in CI, so
 #: from the environment that gates merges they read as uncovered. Kept separate
 #: from KNOWN_UNCOVERED because they are not gaps -- they are measurements the
@@ -56,14 +57,7 @@ API = BACKEND / "mapper" / "api"
 #: Empty since tests/test_project_gate.py drives the last one on synthetic data.
 ENV_DEPENDENT: dict[str, str] = {}
 
-KNOWN_UNCOVERED: dict[str, str] = {
-    "ecoinvent.py:start_import":
-        "needs a live ecoinvent archive + credentials; no fixture exists",
-    "ecoinvent.py:start_local_import":
-        "needs a real 7z/spold archive on disk",
-    "lcia_methods.py:post_install_custom":
-        "needs a user-supplied .xlsx",
-}
+KNOWN_UNCOVERED: dict[str, str] = {}
 
 
 def _launch_sites() -> dict[str, tuple[Path, int]]:

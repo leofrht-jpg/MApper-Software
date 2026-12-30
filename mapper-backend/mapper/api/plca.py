@@ -18,12 +18,13 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 import bw2data
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from mapper.api import tasks as task_registry
+from mapper.api.project_guard import verify_calculation_project
 from mapper.api.tasks import CancelledOperation
-from mapper.core import plca_storage
+from mapper.core import plca_storage, project_gate
 from mapper.core.bw2_wrapper import get_current_project
 from mapper.core.premise_engine import (
     AVAILABLE_IAMS,
@@ -331,7 +332,8 @@ async def get_databases() -> list[ProspectiveDB]:
     return out
 
 
-@router.post("/generate", response_model=GenerateResponse)
+@router.post("/generate", response_model=GenerateResponse, dependencies=[Depends(verify_calculation_project)])
+@project_gate.runs_database_job(project_gate.PLCA_GENERATION)
 async def post_generate(body: GenerateRequest) -> GenerateResponse:
     project = get_current_project()
     if body.base_db not in bw2data.databases:
@@ -482,7 +484,8 @@ async def post_generate(body: GenerateRequest) -> GenerateResponse:
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread(project_gate.PLCA_GENERATION, _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return GenerateResponse(task_id=task_id, planned_names=planned, mode=body.mode)
 
 

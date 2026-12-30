@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import json
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -29,6 +30,7 @@ pytest.importorskip("bw2data")
 pytest.importorskip("bw2calc")
 
 import bw2data  # noqa: E402
+from conftest import _left_running  # noqa: E402
 
 from mapper.core import project_gate as gate  # noqa: E402
 from mapper.core.brightway_lock import brightway_write, wait_until_waiting  # noqa: E402
@@ -62,7 +64,7 @@ def _message(kind: str) -> str:
 
 
 @pytest.fixture()
-def jobs(world, tmp_path, monkeypatch):  # noqa: F811
+def jobs(world, pause, tmp_path, monkeypatch):  # noqa: F811
     """``start(kind, project)`` starts a job through its route. ``step`` runs inside
     its thread, before anything is written and outside the write lock where the
     real job is outside it. ``last`` runs at the very end of the thread's work."""
@@ -131,13 +133,14 @@ def jobs(world, tmp_path, monkeypatch):  # noqa: F811
 
     before = set(threading.enumerate())
     yield SimpleNamespace(hooks=hooks, start=start)
-    # Wait for the THREADS, not for the gate, and without a time limit. ``world`` then
-    # points Brightway back at the user's real folder, and a job still running writes
-    # into the real open project. That happened when these tests ran on code that
-    # did not register the jobs: the gate was empty and the thread was not done.
-    for t in set(threading.enumerate()) - before:
-        if t.name.endswith(("(_run)", "(worker)")):
-            t.join()
+    # End the job threads while the fakes and the temporary projects still exist, also
+    # after a failed assertion. The THREADS, not the gate: it is empty when a job is
+    # not registered. conftest.py fails a test whose thread outlives this.
+    pause.go()
+    end = time.monotonic() + T
+    while left := _left_running(before):  # a pool worker drops out once it is idle
+        assert time.monotonic() < end, f"{left[0].name} did not end within {T:.0f} s"
+        left[0].join(0.05)
     assert gate.state()["database_jobs"] == []
 
 

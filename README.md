@@ -188,6 +188,10 @@ calculation; other databases and the supply chain tree were not measured. A
 source install on Windows can add UMFPACK by hand, see the Windows steps in
 INSTALL.md (the `--no-deps` procedure remains the way to do that).
 
+**Use it from an AI assistant (beta).** A connector lets Claude read the project
+open in MApper and run calculations; for now it works only with the demo project.
+See [docs/mcp-server.md](docs/mcp-server.md).
+
 To run MApper from source instead, see the Quickstart below.
 
 ## Quickstart

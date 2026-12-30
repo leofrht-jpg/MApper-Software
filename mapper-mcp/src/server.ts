@@ -48,7 +48,12 @@ export function run(options?: ApiOptions): void {
   }
   process.stdin.on('end', end).on('close', end)
   process.stdout.on('error', end)
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, end)
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    // Claude Desktop loads this file in its own Node process, whose handler
+    // exits at once: the fleet run would go on and keep blocking project changes.
+    process.removeAllListeners(signal)
+    process.on(signal, end)
+  }
   serveStdio(() => createServer(request, session), {
     onerror: (e) => console.error(`mapper-mcp: connection error (${e.name})`),
   })

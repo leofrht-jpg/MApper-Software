@@ -30,8 +30,8 @@ afterEach(() => mapper.stop())
 const fleet = { system_id: 'fleet', fleet_scenario_id: 'base', methods: [GWP] }
 
 /** The protocol by hand, to control exactly when the client goes away. */
-function start() {
-  const child = spawn(process.execPath, [script, String(mapper.port)], { stdio: ['pipe', 'pipe', 'pipe'] })
+function start(nodeOptions: string[] = []) {
+  const child = spawn(process.execPath, [...nodeOptions, script, String(mapper.port)], { stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
   let err = ''
   child.stdout.on('data', (d) => { out += d })
@@ -59,6 +59,17 @@ it.each(['stdin closes', 'SIGTERM', 'SIGINT'])('stops its own fleet run when %s'
   // Every line on stdout is a protocol message, and nothing of the project is logged.
   for (const line of s.stdout().trim().split('\n')) expect(JSON.parse(line).jsonrpc).toBe('2.0')
   expect(s.stderr()).toBe('')
+})
+
+// Claude Desktop runs the server inside its own Node process, which sets this
+// handler before the server is loaded. It would end the process first.
+it.skipIf(process.platform === 'win32')('stops its own fleet run on SIGTERM also when the host has a handler that exits at once', async () => {
+  const s = start(['--import', "data:text/javascript,process.on('SIGTERM',()=>process.exit(0))"])
+  s.callFleet()
+  await until(() => s.stdout().includes('fleet-1'))
+  s.child.kill('SIGTERM')
+  expect(await s.exit).toBe(0)
+  expect(mapper.posts('/api/tasks/task1/cancel')).toHaveLength(1)
 })
 
 it('stops a run that was still being started when the client left', async () => {

@@ -19,6 +19,7 @@
 - Never touch `~/Library/WebKit/com.leonardoferhati.mapper` (the app's localStorage). Clear only `~/Library/Caches/com.leonardoferhati.mapper`. No `pkill -f`; stop processes by PID. Port 8000 belongs to NOUS: never use or kill it.
 - Move old apps to the Trash, never delete. Only the `mapper-tauri` entry may change in `Cargo.lock`.
 - Tests must never write into real user data or real projects; use temp copies and delete what you create. Tests run on synthetic data.
+- **On this Mac, every backend test run goes through `scripts/run_backend_tests.sh`** (arguments as for pytest), never plain `pytest`. macOS then refuses every write to the real Brightway, MApper, premise, WebKit and backup folders, for all threads and child processes. If it says the barrier does not work, stop; do not run the tests without it. For a branch without `tests/_real_folders.py`, merge main first.
 - Real Brightway projects and MApper data are read-only unless Leo explicitly allows a write. Never call `bw2data.projects.set_current` (or anything else that can create a project) on a name not confirmed by an exact, case-sensitive match: `set_current` CREATES a project on a mismatch, even with `writable=False` (2026-11-25, an empty "Battery size & Charging speed" next to the real one). `assert name in bw2data.projects` first; for pure reads prefer `databases.json`, `methods.json` and sqlite `?mode=ro`. Importing bw2data makes `default` current.
 - Release dmgs and their build logs go in `/Users/leo_frht/PhD/MApper-releases/<version>/`, never only in the scratchpad (it was wiped between sessions on 2026-12-08 and lost the first 0.5.1 dmg) and never in an iCloud-synced folder. Restore points (copies taken before a risky change) and backups go in `/Users/leo_frht/PhD/MApper-backup/`, restore points named `<project>_<what>_<why>_<YYYYMMDD-HHMMSS>`, never on the Desktop; always print the full path.
 - User-facing text (UI, help, changelog entries, release notes, PR descriptions) has no em dashes and no double hyphens. The changelog's version headings keep the Keep a Changelog style `## [x.y.z] — date`.
@@ -217,9 +218,8 @@ uvicorn mapper.main:app --reload --port 8000
 cd mapper-frontend
 npm run dev
 
-# Tests
-cd mapper-backend
-pytest tests/ -q
+# Tests (macOS: always through the script, from the repo root)
+scripts/run_backend_tests.sh tests/ -q
 ```
 
 ## Releasing
@@ -362,6 +362,33 @@ data during a run, its own writes show up there too; the message says so.
 **Never run the backend suite on a branch whose conftest lacks these guards.**
 Runs on branches cut before #174 recreated `guard-db` in default and Battery
 Circularity on 2026-10-21/22.
+
+### Every data folder is temporary for the whole run (2026-12-30)
+
+A job thread outlived its test, `projects._restore_orig_directory()` moved the
+process back to the real `default`, and the thread wrote there. Importing
+bw2data binds it to the folder it finds, so that folder must already be
+temporary. Two layers, neither replaces the other:
+
+- `scripts/run_backend_tests.sh`: macOS `sandbox-exec` denies writes to the
+  real folders. It proves this on a stand-in at every start.
+- `tests/_real_folders.py`, called at the top of `conftest.py`: `HOME`,
+  `BRIGHTWAY2_DIR` and the Windows equivalents point to temporary folders,
+  before bw2data or mapper is imported. Children inherit it. A run refuses to
+  start when `BRIGHTWAY2_DIR` is a real folder. `conftest.REAL` holds the real
+  folders, for the comparison only; `platformdirs` no longer gives them.
+
+The comparison now also covers `mapping.pickle`, `geomapping.pickle`,
+`lci/databases.db` (and its `-wal`) and MApper's `lcia_methods`.
+
+**Tests that read real projects** (the `live_storage` fixture, or the
+`real_data` marker) skip, and the run prints how many. To run them, set
+`MAPPER_TEST_DATA_COPY` to a folder holding COPIES of `Brightway3` and `mapper`
+(`cp -cRp` makes an instant copy on macOS). A real folder, or a copy made of
+links, is refused.
+
+**A test that leaves a thread running fails by name** (`_check_threads`): any
+non-daemon thread, and any thread running code of `mapper`.
 
 ### `GuardlessProbe` and the run-level fingerprint of the MApper store (walkthrough 5)
 

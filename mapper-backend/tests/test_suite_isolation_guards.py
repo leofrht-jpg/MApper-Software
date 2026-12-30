@@ -22,7 +22,6 @@ import logging.handlers
 import os
 from pathlib import Path
 
-import platformdirs
 import pytest
 
 import conftest
@@ -33,7 +32,7 @@ def test_the_app_logs_into_the_test_directory():
 
     assert os.environ["MAPPER_LOG_DIR"] == str(conftest._TEST_LOG_DIR)
     assert log_config.LOG_DIR == conftest._TEST_LOG_DIR
-    real = Path(platformdirs.user_log_dir("mapper")).resolve()
+    real = conftest.REAL["mapper_logs"]
     assert real not in log_config.LOG_FILE.resolve().parents
 
 
@@ -46,7 +45,7 @@ def test_the_system_route_reads_the_test_log_not_the_real_one():
 
 
 def test_a_handler_on_the_real_log_is_refused_before_it_opens():
-    real_log = Path(platformdirs.user_log_dir("mapper")) / "mapper.log"
+    real_log = conftest.REAL["mapper_logs"] / "mapper.log"
     size = real_log.stat().st_size if real_log.exists() else None
     with pytest.raises(conftest.RealLogWriteError):
         logging.FileHandler(real_log)
@@ -91,7 +90,6 @@ def test_an_unchanged_registry_is_silent():
 
 def test_the_bw2_check_runs_at_session_end():
     assert callable(getattr(conftest, "pytest_sessionfinish", None))
-    # A snapshot was taken at import (empty only when BRIGHTWAY2_DIR points at
-    # a scratch directory, as in CI).
-    if not os.environ.get("BRIGHTWAY2_DIR"):
+    # Also when BRIGHTWAY2_DIR is set, which it always is after the redirect.
+    if conftest.REAL["brightway"].is_dir():
         assert conftest._BW2_AT_START, "no real Brightway projects were snapshotted"

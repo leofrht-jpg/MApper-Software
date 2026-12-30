@@ -87,7 +87,7 @@ describe('every entry is used, or is help-only', () => {
   it('help-only entries are the declared follow-up queue, and nothing else', () => {
     expect(entries.filter(([, e]) => e.surface === 'help-only').map(([c]) => c).sort()).toEqual([
       'authored_activity_linked', 'authored_database_linked', 'authored_validation_failed',
-      'import_rejected', 'project_state_mismatch', 'unlinked_materials', 'validation_failed',
+      'import_rejected', 'project_busy', 'project_state_mismatch', 'unlinked_materials', 'validation_failed',
     ])
   })
 

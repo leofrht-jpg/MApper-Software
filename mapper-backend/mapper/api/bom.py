@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from mapper.api.dsm import _current_project, _get_system, _proj_results, _proj_states
 from mapper.core import dsm_storage
+from mapper.core import project_gate
 from mapper.core.bom_engine import (
     add_child_in_roots,
     assign_node_ids,
@@ -1062,7 +1063,7 @@ async def apply_milestones(arc_id: str, body: ApplyMilestonesRequest) -> BOMNode
 
 @router.post("/bom/archetypes/{arc_id}/lca", response_model=ArchetypeLCAResult)
 async def standalone_lca(arc_id: str, body: ArchetypeLCARequest) -> ArchetypeLCAResult:
-    return await run_heavy(_standalone_lca_sync, arc_id=arc_id, body=body)
+    return await run_heavy(_standalone_lca_sync, arc_id=arc_id, body=body, calculation="archetype LCA")
 
 
 def _standalone_lca_sync(arc_id: str, body: ArchetypeLCARequest) -> ArchetypeLCAResult:
@@ -1470,7 +1471,7 @@ async def upload_cohort_mappings(
 
 @router.post("/dsm/systems/{system_id}/dsm-lca", response_model=DSMLCABatchResult)
 async def run_dsm_lca(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
-    return await run_heavy(_run_dsm_lca_sync, system_id=system_id, body=body)
+    return await run_heavy(_run_dsm_lca_sync, system_id=system_id, body=body, calculation="fleet impact assessment")
 
 
 def _run_dsm_lca_sync(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
@@ -2330,7 +2331,7 @@ async def export_dsm_lca(system_id: str, year: int | None = None) -> Response:
 
 @router.post("/dsm/systems/{system_id}/material-flows", response_model=MaterialFlowResult)
 async def material_flows(system_id: str, body: MaterialFlowRequest) -> MaterialFlowResult:
-    return await run_heavy(_material_flows_sync, system_id=system_id, body=body)
+    return await run_heavy(_material_flows_sync, system_id=system_id, body=body, calculation="material flows")
 
 
 def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialFlowResult:
@@ -2547,6 +2548,7 @@ def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialF
     "/dsm/systems/{system_id}/material-flows-multi",
     response_model=MultiMaterialFlowResult,
 )
+@project_gate.calculates("material flows")
 async def material_flows_multi(
     system_id: str, body: MaterialFlowMultiRequest,
 ) -> MultiMaterialFlowResult:

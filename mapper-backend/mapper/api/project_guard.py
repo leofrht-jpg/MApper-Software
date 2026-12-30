@@ -23,9 +23,11 @@ header against the backend's actual ``bw2data.projects.current`` and
 returns **409 Conflict** with a clear error on mismatch. The frontend
 catches the 409 and triggers a project re-sync.
 
-The calculation routes carry it too: a calculation on another project than the
-caller believes returns plausible, wrong numbers. The check runs once, when the
-request starts; it does not stop a project switch during a long calculation.
+The calculation routes use ``verify_calculation_project``: a calculation on
+another project than the caller believes returns plausible, wrong numbers. It
+refuses early, and leaves the name with ``core/project_gate.py``, which checks it
+again in the step that registers the calculation; from then on the project cannot
+change until the calculation ends.
 A route that other code calls as a plain function takes it in ``dependencies``,
 not as an argument.
 
@@ -44,8 +46,9 @@ debugging). The frontend always sends it.
 """
 from __future__ import annotations
 
-from fastapi import Header, HTTPException
+from fastapi import Header
 
+from mapper.core import project_gate
 from mapper.core.bw2_wrapper import get_current_project
 
 
@@ -60,18 +63,17 @@ def verify_project_state(
     if x_mapper_project is None or x_mapper_project.strip() == "":
         return current
     if x_mapper_project != current:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "project_state_mismatch",
-                "message": (
-                    f"Project state mismatch: client expects "
-                    f"'{x_mapper_project}' but backend is on "
-                    f"'{current}'. Refresh the page or switch "
-                    f"projects."
-                ),
-                "expected_project": x_mapper_project,
-                "current_project": current,
-            },
-        )
+        raise project_gate.project_mismatch(x_mapper_project, current)
     return current
+
+
+async def verify_calculation_project(
+    x_mapper_project: str | None = Header(default=None),
+) -> None:
+    """:func:`verify_project_state` for a calculation route (see the module doc).
+
+    ``async`` on purpose: a sync dependency runs on a worker thread, where the
+    expected name would be set in a copy of the context and lost.
+    """
+    project_gate.expect_project((x_mapper_project or "").strip() and x_mapper_project or None)
+    project_gate.check()

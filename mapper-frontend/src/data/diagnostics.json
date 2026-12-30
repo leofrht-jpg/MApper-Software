@@ -149,6 +149,16 @@
     "origin": "backend",
     "surface": "help-only"
   },
+  "project_busy": {
+    "title": "A calculation or a project change is running",
+    "summary": "The project cannot change while a calculation runs, or the other way round",
+    "cause": "A calculation reads the open project until it ends, so MApper does not start one during a project change or change the project during one.",
+    "fix": "Wait for the running operation to finish, or stop the calculation, then try again.",
+    "severity": "error",
+    "anchor": "diag-project-busy",
+    "origin": "backend",
+    "surface": "help-only"
+  },
   "import_rejected": {
     "title": "Configuration file rejected",
     "summary": "Import rejected: the file has errors",

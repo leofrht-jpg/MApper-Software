@@ -359,7 +359,7 @@ error.
 - **All or nothing + dry run:** `POST /excel/validate` returns every error and a preview (counts,
   partial scopes, flows resolved by name) and writes nothing; `POST /excel/import` validates
   AGAIN (the preview never authorises the write) and returns 422 `authored_excel_invalid` with the
-  error list. Both run through `run_heavy`; import carries `verify_project_state`.
+  error list. Both run through `run_heavy`; import carries `verify_calculation_project`.
 - **An existing database name is refused** (`validate_database_name`). There is no replace path
   and none was invented: the engine only has per-activity edit/delete, and a replace would
   re-mint codes and break BOM links.

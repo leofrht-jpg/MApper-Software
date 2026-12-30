@@ -330,7 +330,7 @@ async def post_ecoinvent_file_preview(
         return ei_file.preview(workbook, master, linked)
 
     try:
-        return await run_heavy(_run)
+        return await run_heavy(_run, calculation="preview of an LCIA file")
     except InstallError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     finally:

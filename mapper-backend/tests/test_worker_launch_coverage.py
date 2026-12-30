@@ -53,11 +53,8 @@ API = BACKEND / "mapper" / "api"
 #: from KNOWN_UNCOVERED because they are not gaps -- they are measurements the
 #: CI environment cannot make. Discovered the hard way: the guard passed
 #: locally and failed in CI on exactly this.
-ENV_DEPENDENT: dict[str, str] = {
-    "lca.py:start_multi_year_contribution":
-        "reached by tests/test_contribution_multi_year.py, which skip without a "
-        "technosphere database",
-}
+#: Empty since tests/test_project_gate.py drives the last one on synthetic data.
+ENV_DEPENDENT: dict[str, str] = {}
 
 KNOWN_UNCOVERED: dict[str, str] = {
     "ecoinvent.py:start_import":
@@ -66,8 +63,6 @@ KNOWN_UNCOVERED: dict[str, str] = {
         "needs a real 7z/spold archive on disk",
     "lcia_methods.py:post_install_custom":
         "needs a user-supplied .xlsx",
-    "lca.py:calculate_lca":
-        "legacy single-year LCA; needs a bw2 technosphere",
 }
 
 

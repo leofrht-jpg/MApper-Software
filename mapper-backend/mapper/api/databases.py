@@ -13,6 +13,7 @@ from pathlib import Path
 from starlette.background import BackgroundTask
 
 from mapper.api.project_guard import verify_project_state
+from mapper.core import project_gate
 from mapper.core import export_names as en
 from mapper.core import project_storage
 from mapper.core.demo_project import is_demo_project
@@ -117,6 +118,7 @@ def _rehydrate_after_storage_write() -> None:
 
 
 @router.post("/projects/switch", response_model=ProjectResponse)
+@project_gate.changes_project("project switch")
 async def post_switch_project(body: SwitchProjectRequest) -> ProjectResponse:
     from mapper.core.prospective_writes import resume_search_indexes
 
@@ -130,6 +132,7 @@ async def post_switch_project(body: SwitchProjectRequest) -> ProjectResponse:
 
 
 @router.post("/projects/create", response_model=ProjectResponse)
+@project_gate.changes_project("project create")
 async def post_create_project(body: CreateProjectRequest) -> ProjectResponse:
     try:
         # Off the event loop, like every project operation: each waits for any
@@ -146,6 +149,7 @@ async def post_create_project(body: CreateProjectRequest) -> ProjectResponse:
 
 
 @router.post("/projects/duplicate", response_model=ProjectResponse)
+@project_gate.changes_project("project copy")
 async def post_duplicate_project(body: DuplicateProjectRequest) -> ProjectResponse:
     try:
         name = await run_in_threadpool(duplicate_project, body.source_name, body.new_name)
@@ -198,6 +202,7 @@ def _prune_registries(project: str) -> None:
 
 
 @router.post("/projects/rename", response_model=ProjectResponse)
+@project_gate.changes_project("project rename")
 async def post_rename_project(body: RenameProjectRequest) -> ProjectResponse:
     try:
         name = await run_in_threadpool(rename_project, body.name, body.new_name)
@@ -213,6 +218,7 @@ async def post_rename_project(body: RenameProjectRequest) -> ProjectResponse:
 
 
 @router.delete("/projects/{name}", response_model=DeleteProjectResponse)
+@project_gate.changes_project("project delete")
 async def delete_project_endpoint(name: str) -> DeleteProjectResponse:
     # Which projects will still exist afterwards. Captured BEFORE the delete so
     # the storage guard can tell whether a survivor shares this project's
@@ -259,6 +265,8 @@ async def post_export_project(body: ExportProjectRequest) -> Response:
         # the whole Brightway project (tens of GB) and waits for any Brightway
         # write in progress.
         path = await run_in_threadpool(export_project, body.name, mode=body.mode)
+    except project_gate.ProjectBusy:  # exporting another project while a calculation runs
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -283,6 +291,7 @@ async def post_export_project(body: ExportProjectRequest) -> Response:
 
 
 @router.post("/projects/import", response_model=ProjectResponse)
+@project_gate.changes_project("project import")
 async def post_import_project(file: UploadFile = File(...)) -> ProjectResponse:
     data = await file.read()
     try:

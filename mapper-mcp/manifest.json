@@ -1,0 +1,39 @@
+{
+  "manifest_version": "0.3",
+  "name": "mapper-mcp",
+  "display_name": "MApper (beta)",
+  "description": "Ask questions about the project open in MApper and run calculations. It cannot edit a project.",
+  "long_description": "Connects the assistant to MApper, the desktop app for life cycle assessment, on this computer. The assistant can read the project that is open in MApper and run product, fleet and AESA calculations. It cannot edit a project, and results are not saved in MApper.\n\nOpen MApper first. For now it works only with the MApper demo project, whose data is fictional.\n\nWhat the assistant reads (names, quantities and results from the open project) goes to the AI service you use.",
+  "author": { "name": "Leonardo Ferhati", "url": "https://mapper.leonardoferhati.com" },
+  "repository": { "type": "git", "url": "https://github.com/leofrht-jpg/MApper-Software" },
+  "homepage": "https://mapper.leonardoferhati.com",
+  "documentation": "https://github.com/leofrht-jpg/MApper-Software/blob/main/docs/mcp-server.md",
+  "support": "https://github.com/leofrht-jpg/MApper-Software/issues",
+  "icon": "icon.png",
+  "license": "MPL-2.0",
+  "keywords": ["LCA", "life cycle assessment", "sustainability"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/mapper-mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/mapper-mcp.mjs"]
+    }
+  },
+  "tools": [
+    { "name": "get_status", "description": "Says whether MApper is open and which project is open in it." },
+    { "name": "list_archetypes", "description": "Lists the products of the open project." },
+    { "name": "get_archetype", "description": "Shows the stages, materials and quantities of one product." },
+    { "name": "list_methods", "description": "Searches the impact assessment methods." },
+    { "name": "list_scenarios", "description": "Lists prospective databases, parameter cases and fleet scenarios." },
+    { "name": "calculate_product", "description": "Calculates the impact of one product." },
+    { "name": "compare_products", "description": "Calculates several products side by side." },
+    { "name": "calculate_fleet", "description": "Starts a fleet impact assessment." },
+    { "name": "get_fleet_run", "description": "Gives the result of a fleet run, or stops it." },
+    { "name": "get_aesa", "description": "Reads or calculates an absolute sustainability assessment (AESA)." }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": { "node": ">=20.0.0" }
+  }
+}

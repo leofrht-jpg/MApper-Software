@@ -10,7 +10,10 @@
 // Bundles the server and its dependencies into one file: dist/mapper-mcp.js.
 import { build } from 'esbuild'
 
-await build({
+/** `metafile` says which packages are in the bundle; pack.mjs collects their licences. */
+export const { metafile } = await build({
+  absWorkingDir: import.meta.dirname,
+  metafile: true,
   entryPoints: ['src/main.ts'],
   outfile: 'dist/mapper-mcp.js',
   bundle: true,

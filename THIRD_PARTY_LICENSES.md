@@ -75,7 +75,8 @@ full resolved tree.
 
 ## Node / JavaScript dependencies (MCP server)
 
-Bundled into `mapper-mcp/dist/mapper-mcp.js`:
+Bundled into `mapper-mcp/dist/mapper-mcp.js` and the desktop extension
+(`.mcpb`), which carries their licence texts:
 
 | Package | Version | License |
 |---|---|---|
@@ -84,8 +85,8 @@ Bundled into `mapper-mcp/dist/mapper-mcp.js`:
 | @opentelemetry/api | 1.9.1 | Apache-2.0 |
 | zod | 4.6.7 | MIT |
 
-Its build and test tooling (not shipped) includes esbuild, TypeScript, Vitest and
-the MCP client. See `mapper-mcp/package-lock.json` for the full resolved tree.
+Its build and test tooling (not shipped) includes esbuild, TypeScript, Vitest,
+the MCP client and `@anthropic-ai/mcpb`. See `mapper-mcp/package-lock.json` for the full resolved tree.
 
 ---
 

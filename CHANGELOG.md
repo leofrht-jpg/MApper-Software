@@ -12,6 +12,10 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Security
+
+- Updated two libraries that ship in the app and had published security advisories: DOMPurify to 3.5.0 (part of the PDF library used for chart export) and es-toolkit to 1.53.1 (part of the chart library). MApper does not call the affected functions, so 0.6.0 is not known to be exposed. Several development tools that are not part of the app were updated for the same reason.
+
 ## [0.6.0] — 2026-12-31
 
 ### Added

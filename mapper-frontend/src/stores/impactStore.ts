@@ -15,6 +15,7 @@ import {
   type ImpactProgressMessage,
   type DSMLCAResult,
   type CoverageGap,
+  type KnownLimit,
   type MultiScenarioProjectedImpactResult,
   type PairedDSMLCIRef,
   type ProspectiveScenarioRef,
@@ -177,6 +178,7 @@ interface ImpactStore {
     yearEnd: number | null
     baseDb?: string | null
     coverageGaps?: CoverageGap[] | null
+    knownLimits?: KnownLimit[] | null
   }) => void
   clearStatic: () => void
 }
@@ -840,7 +842,7 @@ export const useImpactStore = create<ImpactStore>((set, get) => {
     setCompareScenarioIndex,
     clearCompare: () => set({ compareResult: null }),
 
-    setStaticFromMFA: ({ mfaSystemId, results, scope, yearStart, yearEnd, baseDb, coverageGaps }) => {
+    setStaticFromMFA: ({ mfaSystemId, results, scope, yearStart, yearEnd, baseDb, coverageGaps, knownLimits }) => {
       if (!results.length) return
       const synthetic: ImpactAssessmentResult = {
         task_id: `dsm-mirror-${mfaSystemId}-${Date.now()}`,
@@ -856,6 +858,7 @@ export const useImpactStore = create<ImpactStore>((set, get) => {
         },
         results,
         coverage_gaps: coverageGaps ?? null,
+        known_limits: knownLimits ?? null,
       }
       set({ staticResult: synthetic, compareResult: null })
     },

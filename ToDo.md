@@ -5,6 +5,10 @@ outside the repository; this file holds items recorded from work done in it.
 
 ## Unreleased
 
+- [ ] **premise 2.5.2 and ecoinvent 3.10.1.** premise accepts "3.10.1" as a
+  version, but `clean_datasets.get_biosphere_flow_uuid` does not know it and
+  falls back to the flow list of ecoinvent 3.8. Suggested: MApper sends "3.10"
+  to premise for a 3.10.1 database.
 - [ ] **Material Flows ignores keyframed parameters and global levers.**
   `bom.material_flows` resolves archetypes once at `year=None` and passes no
   parameter table to `compute_material_flows`, so a keyframed parameter takes

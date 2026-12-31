@@ -19,6 +19,7 @@ A code is found STRUCTURALLY, by walking the AST of `mapper/`, never by grepping
   * `{"error": "<code>", ...}` in a dict literal         route-level refusals (HTTPException detail)
   * `codes.append("<code>")`                             the authored engine
   * `CellError(sheet, row, column, message, "<code>")`   authored Excel cell errors
+  * `KnownLimit(code="<code>", ...)`                     notices about methods and databases
   * keys of the `_CODE_COLUMN` map                       engine codes attributed to Excel columns
 
 Codes the frontend assigns itself (`origin: "frontend"`) are not emitted here and are checked by
@@ -68,6 +69,8 @@ def emitted_codes() -> dict[str, list[str]]:
                     base = f.value.id if isinstance(f.value, ast.Name) else getattr(f.value, "attr", "")
                     if base == "codes" and n.args:
                         add(_str(n.args[0]), path, n.lineno)
+                if name == "KnownLimit":
+                    add(_str(next((k.value for k in n.keywords if k.arg == "code"), None)), path, n.lineno)
                 if name == "CellError":
                     arg = n.args[4] if len(n.args) > 4 else next((k.value for k in n.keywords if k.arg == "code"), None)
                     add(_str(arg), path, n.lineno)

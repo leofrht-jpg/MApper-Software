@@ -30,6 +30,7 @@ import { useSessionState } from '../stores/sessionStateStore'
 import { useBOMStore } from '../stores/bomStore'
 import { StageBasisSelect } from '../components/impact/StageBasisSelect'
 import { ForegroundYearNote, PredatesEvolutionNote } from '../components/impact/ForegroundYearNote'
+import { KnownLimitsNote } from '../components/impact/KnownLimitsNote'
 import { LinkTranslationNote } from '../components/impact/LinkTranslationNote'
 import { Diagnostic } from '../components/ui/Diagnostic'
 import { YEARS_LOCKED_TOOLTIP, focusSelectByTestId } from '../components/impact/yearsLock'
@@ -832,6 +833,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
     ? arcResults.flatMap((r) => r.databases_used ?? []) : actResult?.databases_used) ?? [])]
   const linkSummaries = (fuMode === 'archetype'
     ? arcResults.flatMap((r) => r.link_translation ?? []) : actResult?.link_translation) ?? []
+  const knownLimits = fuMode === 'archetype'
+    ? arcResults.flatMap((r) => r.known_limits ?? []) : actResult?.known_limits
   // A static database has no base to fall back to: an activity it does not
   // hold (an authored one, say) stays in its own database, which is right.
   const staticSummaries = linkSummaries.filter((s) => !s.base_database)
@@ -875,6 +878,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
         />
       )}
       <LinkTranslationNote summaries={linkSummaries.filter((s) => s.base_database)} testId="lca-calculator-links" />
+      <KnownLimitsNote limits={knownLimits} testId="lca-calculator-limits" />
     </>
   ) : null
   const treeAction = (testId: 'lca-activity' | 'lca-archetype') => (

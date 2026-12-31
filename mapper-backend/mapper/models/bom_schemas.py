@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from mapper.core.compute_metrics import ComputeMetrics
 from mapper.models.authored_schemas import AuthoredUncertainty, CoverageGap
+from mapper.models.limit_schemas import KnownLimit
 from mapper.models.link_schemas import LinkTranslationSummary
 
 
@@ -572,6 +573,9 @@ class DSMLCABatchResult(BaseModel):
     #: Indicators this run cannot speak for (partial authored activities). An
     #: annotation -- never changes a number.
     coverage_gaps: list[CoverageGap] | None = None  # None = not recorded (pre-check result)
+    #: Known limits of the methods and databases this run used
+    #: (core/known_limits.py). None = not recorded (the result predates them).
+    known_limits: list[KnownLimit] | None = None
     #: Authored exchanges this run used and where their uncertainty came from
     #: (``ecoinvent`` or ``supplied``). Empty when the run used none.
     authored_uncertainty: list[AuthoredUncertainty] = Field(default_factory=list)
@@ -725,6 +729,9 @@ class ImpactAssessmentResult(BaseModel):
     #: used has no flow characterised by that method, so its contribution is
     #: unknown, not zero. An annotation -- never changes a number.
     coverage_gaps: list[CoverageGap] | None = None  # None = not recorded (pre-check result)
+    #: Known limits of the methods and databases this run used
+    #: (core/known_limits.py). None = not recorded (the result predates them).
+    known_limits: list[KnownLimit] | None = None
     #: Authored exchanges this run used and where their uncertainty came from
     #: (``ecoinvent`` or ``supplied``). Empty when the run used none.
     authored_uncertainty: list[AuthoredUncertainty] = Field(default_factory=list)

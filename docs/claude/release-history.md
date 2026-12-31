@@ -1,8 +1,25 @@
-# Release history, 0.4.0 to 0.5.6
+# Release history, 0.4.0 to 0.6.0
 
 One entry per release, from `build-logs/` and `CHANGELOG.md`. The build log of
 each release has the full record (steps, checks, the PRs it contains).
 Concept DOI for all versions: [10.5281/zenodo.22246255](https://doi.org/10.5281/zenodo.22246255).
+
+## 0.6.0 (2026-12-31)
+
+- Tag `v0.6.0` on `02b0c90`, published 2026-12-31 15:46 UTC. Release PR #320.
+  Zenodo 10.5281/zenodo.25839305. Earlier notes call this work 0.5.7.
+- No calculation method changed. A connector for Claude (beta, demo project
+  only) that ships as a third release file (#314, #318); notices about known
+  limits of the bundled LCIA methods and ecoinvent 3.10 (#319); the project
+  cannot change during a calculation or a database job (#310, #311, #317); the
+  LCA Calculator shows a score with one indicator (#315). Backend tests run
+  behind a barrier around the real data folders (#316); frontend dependency
+  updates (#312, #313).
+- macOS dmg 350,767,981 bytes, SHA-256 `f655db3e…2f020798`; Windows installer
+  328,854,674 bytes, SHA-256 `ecb7fc89…572e760b` (run 52988168293); connector
+  `MApper-MCP_0.6.0.mcpb` 317,838 bytes, SHA-256 `c7e138ec…7b47f815`.
+- No result of a test on a real Windows machine is recorded.
+- Log: `build-logs/2026-12-31_0.6.0_02b0c90.md`.
 
 ## 0.5.6 (2026-12-29)
 

@@ -50,6 +50,7 @@ from mapper.core.aesa_engine import (
     resolve_sharing,
     suggest_method_mapping,
     aesa_coverage_gaps,
+    aesa_known_limits,
     resolve_method_mapping,
 )
 from mapper.models.aesa_schemas import (
@@ -442,9 +443,9 @@ async def post_compute(body: AESAComputeRequest) -> AESAComputeResult:
         )
     else:
         result = AESAEngine.compute(impact.results, config, bset)
-    result.coverage_gaps = aesa_coverage_gaps(
-        impact.coverage_gaps, resolve_method_mapping(config, impact.results, bset)
-    )
+    mapping = resolve_method_mapping(config, impact.results, bset)
+    result.coverage_gaps = aesa_coverage_gaps(impact.coverage_gaps, mapping)
+    result.known_limits = aesa_known_limits(impact.known_limits, mapping)
     result.impact_basis = config.impact_basis
     result.lifetime_years = lifetime_years
 
@@ -1011,7 +1012,7 @@ def _aesa_method_provenance(config: AESAConfiguration, result: AESAComputeResult
     result reports, in the result's own order."""
     reported = list(dict.fromkeys(r.pb_id for r in result.results))
     mapped = [m.method_tuple for pb in reported for m in config.method_mapping if m.pb_id == pb]
-    return _mprov_mod.describe_methods(mapped)
+    return _mprov_mod.describe_methods(mapped, limits=result.known_limits)
 
 
 def _build_aesa_workbook(

@@ -56,6 +56,7 @@ from mapper.models.bom_schemas import (
     ImpactAssessmentResult,
 )
 from mapper.models.schemas import ArchetypeLCACalculateResult
+from mapper.core.known_limits import recorded
 from mapper.core.method_labels import display_method
 
 
@@ -786,6 +787,7 @@ def single_product_to_impact_result(
         mapper_version=result.mapper_version,
         # None (not recorded) stays None: [] would claim "checked, none".
         coverage_gaps=getattr(result, "coverage_gaps", None),
+        known_limits=getattr(result, "known_limits", None),
         # Carried through for the same reason: the adapted result reports the
         # same numbers, so it must report where their uncertainty came from.
         authored_uncertainty=list(getattr(result, "authored_uncertainty", []) or []),
@@ -895,6 +897,7 @@ def prospective_single_product_to_impact_result(
             (tuple(g.method), g.database, g.code): g
             for _, r in points for g in r.coverage_gaps
         }.values()),
+        known_limits=recorded(r for _, r in points),
         # Deduplicated over the trajectory as well: one authored exchange
         # solved against N vintages is still one authored exchange.
         authored_uncertainty=list({
@@ -951,6 +954,24 @@ def aesa_coverage_gaps(coverage_gaps, mapping) -> list | None:
         for mp in mapping:
             if list(mp.method_tuple) == list(g.method):
                 out.append(AESACoverageGap(**g.model_dump(), pb_id=mp.pb_id))
+    return out
+
+
+def aesa_known_limits(limits, mapping) -> list | None:
+    """The impact result's notices, kept for the mapped indicators only and
+    with the boundaries they feed. ``None`` (not recorded) stays ``None``."""
+    from mapper.models.aesa_schemas import AESAKnownLimit
+
+    if limits is None:
+        return None
+    out = []
+    for n in limits:
+        hit = [mp for mp in mapping if list(mp.method_tuple) in n.methods]
+        if hit:
+            out.append(AESAKnownLimit(
+                code=n.code, message=n.message, databases=n.databases,
+                methods=[list(t) for t in dict.fromkeys(tuple(mp.method_tuple) for mp in hit)],
+                pb_ids=list(dict.fromkeys(mp.pb_id for mp in hit))))
     return out
 
 

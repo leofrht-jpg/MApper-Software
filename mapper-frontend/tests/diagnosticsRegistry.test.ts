@@ -51,7 +51,7 @@ describe('registry entries are well formed', () => {
   })
 })
 
-const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'authored-excel' | 'bom-validation-report'>, string> = {
+const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'known-limits' | 'authored-excel' | 'bom-validation-report'>, string> = {
   'bom-import-refusal': 'pages/LCAManager.tsx',
   'method-library': 'components/impact/MethodLibrary.tsx',
   'import-wizard': 'components/ImportWizard.tsx',
@@ -82,6 +82,10 @@ describe('every entry is used, or is help-only', () => {
   it('authored-excel: the list renders the code of every error it is given', () => {
     expect(src('components/authored/AuthoredExcel.tsx')).toContain('code={e.code}')
     expect(src('components/authored/AuthoredExcel.tsx')).toContain('code={phase.code}')
+  })
+
+  it('known-limits: the note renders the code of every notice it is given', () => {
+    expect(src('components/impact/KnownLimitsNote.tsx')).toContain('code={n.code}')
   })
 
   it('help-only entries are the declared follow-up queue, and nothing else', () => {

@@ -15,6 +15,7 @@ at 0.3.1 and is kept from here on.
 ### Added
 
 - A local connector (MCP server) that lets an AI assistant read the project open in MApper and run product, fleet and AESA calculations. It cannot edit anything, and its results are not saved in MApper. For now it works only with the demo project, because ecoinvent has not yet confirmed that results based on its data may be sent to an AI service. Each release now has it as a separate file, `MApper-MCP_<version>.mcpb`, an extension for Claude Desktop on macOS and Windows; it also works in Claude Code. It is a beta. The guide is in `docs/mcp-server.md`.
+- **Notices about known limits of the impact methods and of ecoinvent 3.10.** They appear beside the method family, with the results of Impact Assessment, the LCA Calculator and AESA, and in the exports, only when a selected indicator is affected. No factor, database or result changes. The three notices are: impact factors made for ecoinvent 3.9 used with ecoinvent 3.10 or later (EF toxicity and marine eutrophication indicators, ReCiPe and CML toxicity indicators); climate methods that count biogenic CO2 as an emission without crediting its uptake (such as ReCiPe 2016 and TRACI); and the error in the coke production data of ecoinvent 3.10, which makes toxicity and ecotoxicity scores too high, also in prospective databases generated from it.
 
 ### Fixed
 

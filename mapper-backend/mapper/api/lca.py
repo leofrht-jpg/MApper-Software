@@ -107,6 +107,7 @@ from mapper.core.run_provenance import (
     stamp as _run_stamp,
     use_phase_basis as _use_phase_basis,
 )
+from mapper.core import known_limits
 from mapper.core import method_provenance as _mprov_mod
 
 
@@ -348,11 +349,13 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
     # An authored activity picked directly (multi-item Activities mode) is the
     # plainest case: its own partial inventory IS the result.
     gaps, _gap_warning = _coverage_gaps(total_demand.keys(), method_tuples, bw2data.projects.current)
+    databases_used = sorted({db for db, _ in translated_demand})
     return ActivityLCAResult(
         results=results, elapsed_seconds=elapsed, coverage_gaps=gaps, **_run_stamp(),
+        known_limits=known_limits.limits_for(method_tuples, databases_used),
         authored_uncertainty=_uncertainty_notes(total_demand.keys(), bw2data.projects.current),
         compute_database=body.compute_database,
-        databases_used=sorted({db for db, _ in translated_demand}),
+        databases_used=databases_used,
         warnings=warnings, link_translation=link_translation,
     )
 
@@ -802,7 +805,9 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     if fy.warning:
         warnings.append(fy.warning)
 
+    databases_used = sorted({db for db, _ in translated_demand})
     return ArchetypeLCACalculateResult(
+        known_limits=known_limits.limits_for(method_tuples, databases_used),
         foreground_year=fy.year,
         evolving_materials=count_evolving(filter_roots_by_scope(arc.bom, body.scope)),
         **_run_stamp(),
@@ -823,7 +828,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
         results=results,
         elapsed_seconds=elapsed,
         compute_database=body.compute_database,
-        databases_used=sorted({db for db, _ in translated_demand}),
+        databases_used=databases_used,
         parameter_scenario=body.parameter_scenario,
         warnings=warnings,
         link_translation=link_translation,
@@ -1059,7 +1064,7 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
     # ── Sheet 1: Summary ──
     ws = wb.active
     ws.title = "Summary"
-    _mprov = _mprov_mod.describe_results([r for d in data for r in d.results])
+    _mprov = _mprov_mod.describe_results([r for d in data for r in d.results], known_limits.recorded(data))
     rows = [
         *_provenance_rows(
             data[0].computed_at if data else None,

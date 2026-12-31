@@ -637,6 +637,8 @@ export interface DSMLCAResult {
 }
 
 export interface DSMLCABatchResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null
@@ -1173,6 +1175,26 @@ export async function getMethods(): Promise<MethodFamily[]> {
   return request<MethodFamily[]>('/methods')
 }
 
+/** A known limit of a method or a database (backend: core/known_limits.py). */
+export interface KnownLimit {
+  /** Key of the help registry. */
+  code: string
+  message: string
+  /** The affected indicators, as full method tuples. */
+  methods: string[][]
+  /** The databases it is about. Empty when it is about the method. */
+  databases: string[]
+}
+
+export interface AESAKnownLimit extends KnownLimit {
+  pb_ids: string[]
+}
+
+/** The notices of the open project, with every affected method. */
+export async function getKnownLimits(): Promise<KnownLimit[]> {
+  return request<KnownLimit[]>('/methods/known-limits')
+}
+
 // ── Authored databases (activities defined by biosphere exchanges) ─────────
 
 export type PedigreeScoresInput = Record<string, number>
@@ -1688,6 +1710,8 @@ export interface ActivityLCAMethodResult {
 }
 
 export interface ActivityLCAResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
   /** Indicators the result cannot speak for (a partial authored activity). */
@@ -1769,6 +1793,8 @@ export interface LinkTranslationSummary {
 }
 
 export interface ArchetypeLCACalculateResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
@@ -3683,6 +3709,8 @@ export interface ImpactAssessmentMeta {
 }
 
 export interface ImpactAssessmentResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null
@@ -4561,6 +4589,8 @@ export interface AESAAxisEntry { id: string; label: string; definition: string[]
 export interface AESACell { case: string; sharing: string; results: SustainabilityRatioResult[] }
 
 export interface AESAComputeResult {
+  /** Known limits of the mapped indicators, with the boundaries they feed. */
+  known_limits?: AESAKnownLimit[] | null
   /** PB axes whose SR rests on a partial authored activity: unknown, not small. */
   coverage_gaps?: AESACoverageGap[] | null
   config_id: string | null

@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, model_validator
 from mapper.core.compute_metrics import ComputeMetrics
 
 from mapper.models.authored_schemas import CoverageGap
+from mapper.models.limit_schemas import KnownLimit
 from mapper.models.bom_schemas import ImpactAssessmentResult
 from mapper.models.interpolation import interpolate_anchors
 from mapper.models.schemas import ArchetypeLCACalculateResult, StageAmountsMeta
@@ -809,6 +810,11 @@ class AESACoverageGap(CoverageGap):
     pb_id: str
 
 
+class AESAKnownLimit(KnownLimit):
+    #: The boundaries whose mapped indicator is affected.
+    pb_ids: list[str] = Field(default_factory=list)
+
+
 class AESACase(BaseModel):
     """One sensitivity case beside the base: what differs, and its SRs."""
     id: str                                   # "sharing:EpC" | "parameter:v1g"
@@ -847,6 +853,9 @@ class AESAComputeResult(BaseModel):
     #: characterised flow for the mapped method: unknown, not small. Carried
     #: from the impact result; an annotation, never changes an SR.
     coverage_gaps: list[AESACoverageGap] | None = None  # None = not recorded
+    #: Known limits of the mapped indicators, carried from the impact result
+    #: (core/known_limits.py). None = not recorded.
+    known_limits: list[AESAKnownLimit] | None = None
     #: The impact basis the SR numerators were computed on, and the lifetime
     #: divided by under "per_year" (None otherwise). Echoed so every surface
     #: that shows an impact can state its unit without re-deriving it.

@@ -471,6 +471,7 @@ def _isolate_method_provenance(monkeypatch):
 
     monkeypatch.setattr(mp, "registered_metadata", lambda method: None)
     monkeypatch.setattr(mp, "library_sources", lambda: {})
+    monkeypatch.setattr(mp, "known_limits_for", lambda methods: [])
     yield
 
 

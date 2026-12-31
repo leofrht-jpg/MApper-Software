@@ -1840,3 +1840,19 @@ applying the same framework to Single-product LCA results.
   conditionals. Add a sibling endpoint or a clean dispatcher.
 - Don't break backward compatibility of the existing "Ferhati 2026 Multi-D" preset.
 - Don't auto-mix product-level and system-level results in a single AESA computation.
+
+## Notices about known limits: one function decides (`core/known_limits.py`)
+
+`limits_for(methods, databases)` is the only place that decides the notices on
+older factors (bundled 3.9 methods with ecoinvent 3.10 or later), biogenic CO2
+and the coke error of ecoinvent 3.10. The picker (`GET /methods/known-limits`),
+the results (`known_limits`, recorded at compute time; None = not recorded),
+AESA and the "Impact assessment methods" export sheet all use it.
+
+- It reads processed arrays, factors and method metadata. The version in a
+  database name is the last resort, only when the data do not show it.
+- It never writes, never raises and never changes a number.
+- The project is read once and kept until a database or a method changes.
+- The EF indicator list is measured (more than 1% different for more than a
+  tenth of the activities, against ecoinvent's own file on 3.10 and 3.11). Do
+  not extend it from a factor comparison alone.

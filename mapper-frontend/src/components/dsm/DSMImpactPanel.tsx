@@ -29,7 +29,7 @@ import { ComputeOverlay } from '../ui/ComputeOverlay'
 import { YearSlider } from '../ui/YearSlider'
 import { DSMScenariosChip } from './DSMScenariosChip'
 import { useDSMStore } from '../../stores/dsmStore'
-import type { CoverageGap, DSMLCAResult } from '../../api/client'
+import type { CoverageGap, DSMLCAResult, KnownLimit } from '../../api/client'
 import { useBOMStore } from '../../stores/bomStore'
 import { useImpactStore } from '../../stores/impactStore'
 import { useParameterStore } from '../../stores/parameterStore'
@@ -48,6 +48,7 @@ import { useNumberFormatter } from '../charts/numberFormat'
 import { StackedTotalTooltip } from '../charts/StackedTotalTooltip'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { KnownLimitsNote, MethodFamilyNotes } from '../impact/KnownLimitsNote'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
 import { methodShort } from '../../utils/exportName'
@@ -89,6 +90,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
     stackByDimension,
     dsmLCAResults,
     dsmLCAWarnings,
+    dsmLCAKnownLimits,
     dsmLCACoverageGaps,
     selectedResultIndex,
     isCalculatingLCA,
@@ -174,6 +176,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
       yearStart: yearStart ?? null,
       yearEnd: yearEnd ?? null,
       coverageGaps: useDSMStore.getState().dsmLCACoverageGaps,
+      knownLimits: useDSMStore.getState().dsmLCAKnownLimits,
     })
   }, [dsmLCAResults, activeSystem?.id, yearStart, yearEnd])
 
@@ -286,6 +289,20 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
     dsmScenarioOrder.length, activeDsmScenario, dsmScenarioRuns,
     effectiveSelected.length, activeStaticScenario, staticScenarioRuns,
     dsmLCACoverageGaps,
+  ])
+  const displayLimits: KnownLimit[] = useMemo(() => {
+    if (dsmScenarioOrder.length > 1 && activeDsmScenario) {
+      const r = dsmScenarioRuns[activeDsmScenario]?.result
+      if (r) return r.known_limits ?? []
+    }
+    if (effectiveSelected.length > 1 && activeStaticScenario) {
+      return staticScenarioRuns[activeStaticScenario]?.result?.known_limits ?? []
+    }
+    return dsmLCAKnownLimits ?? []
+  }, [
+    dsmScenarioOrder.length, activeDsmScenario, dsmScenarioRuns,
+    effectiveSelected.length, activeStaticScenario, staticScenarioRuns,
+    dsmLCAKnownLimits,
   ])
   const mfaLCAResult = displayResults[selectedResultIndex] ?? null
 
@@ -756,6 +773,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
             An outer "Indicator selection" header used to wrap it, giving two
             headers and two summaries for one list. */}
         <div style={{ marginBottom: 'var(--space-4)' }}>
+          <MethodFamilyNotes family={methodSelection.family} />
           <IndicatorChecklist selection={methodSelection} accent="var(--mod-lca)" maxHeight={320} collapseKey="system-static.methods" />
         </div>
 
@@ -985,6 +1003,7 @@ function DSMImpactPanelImpl({ onNavigate }: DSMImpactPanelProps = {}) {
 
           {/* Right content panel */}
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0 }}>
+            <KnownLimitsNote limits={displayLimits} testId="static-limits" />
             <CoverageGapNote gaps={displayGaps} testId="static-coverage-note" />
             {/* Scenario-context echo. Mirrors the Configuration chip but
                 renders as a non-interactive one-line subheader so Results

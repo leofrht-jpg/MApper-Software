@@ -22,7 +22,8 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from fastapi.responses import Response
 
 from mapper.api.heavy import run_heavy
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project
+from mapper.core import project_gate
 from mapper.core.bw2_wrapper import (
     MultiDBPersistentRunner,
     PersistentLCARunner,
@@ -106,6 +107,7 @@ from mapper.core.run_provenance import (
     stamp as _run_stamp,
     use_phase_basis as _use_phase_basis,
 )
+from mapper.core import known_limits
 from mapper.core import method_provenance as _mprov_mod
 
 
@@ -170,6 +172,7 @@ def _lca_worker(
 
 
 @router.post("/lca/calculate", response_model=TaskStartedResponse)
+@project_gate.calculates("activity LCA")
 async def calculate_lca(body: LCACalculateRequest) -> TaskStartedResponse:
     try:
         # Validate key exists
@@ -194,13 +197,14 @@ async def calculate_lca(body: LCACalculateRequest) -> TaskStartedResponse:
         finally:
             task_registry.unregister(t.task_id)
 
-    run_in_thread(
-        task,
-        _wrapped,
-        body.functional_unit.key,
-        body.functional_unit.amount,
-        body.method,
-    )
+    with project_gate.handed_to_thread("activity LCA", _wrapped) as worker:
+        run_in_thread(
+            task,
+            worker,
+            body.functional_unit.key,
+            body.functional_unit.amount,
+            body.method,
+        )
     return TaskStartedResponse(task_id=task.task_id, status="started")
 
 
@@ -248,7 +252,7 @@ async def get_supply_chain_data(task_id: str) -> SankeyData:
 @router.post("/lca/calculate-activities", response_model=ActivityLCAResult)
 async def calculate_activity_lca(body: ActivityLCARequest) -> ActivityLCAResult:
     """LCA for one or more technosphere activities with per-activity contribution."""
-    return await run_heavy(_calculate_activity_lca_sync, body=body)
+    return await run_heavy(_calculate_activity_lca_sync, body=body, calculation="activity LCA")
 
 
 def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
@@ -345,11 +349,13 @@ def _calculate_activity_lca_sync(body: ActivityLCARequest) -> ActivityLCAResult:
     # An authored activity picked directly (multi-item Activities mode) is the
     # plainest case: its own partial inventory IS the result.
     gaps, _gap_warning = _coverage_gaps(total_demand.keys(), method_tuples, bw2data.projects.current)
+    databases_used = sorted({db for db, _ in translated_demand})
     return ActivityLCAResult(
         results=results, elapsed_seconds=elapsed, coverage_gaps=gaps, **_run_stamp(),
+        known_limits=known_limits.limits_for(method_tuples, databases_used),
         authored_uncertainty=_uncertainty_notes(total_demand.keys(), bw2data.projects.current),
         compute_database=body.compute_database,
-        databases_used=sorted({db for db, _ in translated_demand}),
+        databases_used=databases_used,
         warnings=warnings, link_translation=link_translation,
     )
 
@@ -668,9 +674,9 @@ def refuse_superstructure_database(name: str | None) -> None:
 
 
 @router.post("/lca/calculate-archetype", response_model=ArchetypeLCACalculateResult,
-             dependencies=[Depends(verify_project_state)])
+             dependencies=[Depends(verify_calculation_project)])
 async def calculate_archetype_lca(body: ArchetypeLCACalculateRequest) -> ArchetypeLCACalculateResult:
-    return await run_heavy(_calculate_archetype_lca_sync, body=body)
+    return await run_heavy(_calculate_archetype_lca_sync, body=body, calculation="archetype LCA")
 
 
 def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> ArchetypeLCACalculateResult:
@@ -799,7 +805,9 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
     if fy.warning:
         warnings.append(fy.warning)
 
+    databases_used = sorted({db for db, _ in translated_demand})
     return ArchetypeLCACalculateResult(
+        known_limits=known_limits.limits_for(method_tuples, databases_used),
         foreground_year=fy.year,
         evolving_materials=count_evolving(filter_roots_by_scope(arc.bom, body.scope)),
         **_run_stamp(),
@@ -820,7 +828,7 @@ def _calculate_archetype_lca_sync(body: ArchetypeLCACalculateRequest) -> Archety
         results=results,
         elapsed_seconds=elapsed,
         compute_database=body.compute_database,
-        databases_used=sorted({db for db, _ in translated_demand}),
+        databases_used=databases_used,
         parameter_scenario=body.parameter_scenario,
         warnings=warnings,
         link_translation=link_translation,
@@ -915,7 +923,7 @@ async def calculate_archetype_trajectory(body: ArchetypeTrajectoryRequest) -> Ar
     ``/lca/calculate-archetype`` with that year's ``compute_database``. Reuses
     the 6A/6B primitives (``resolve_bracket`` / ``blend_method_scores``) and one
     ``MultiDBPersistentRunner`` per trajectory so each anchor DB factorizes once."""
-    return await run_heavy(_calculate_archetype_trajectory_sync, body=body)
+    return await run_heavy(_calculate_archetype_trajectory_sync, body=body, calculation="archetype trajectory")
 
 
 def _calculate_archetype_trajectory_sync(body: ArchetypeTrajectoryRequest) -> ArchetypeTrajectoryResult:
@@ -1056,7 +1064,7 @@ def _build_lca_export_workbook(data: list[ArchetypeLCACalculateResult]):  # noqa
     # ── Sheet 1: Summary ──
     ws = wb.active
     ws.title = "Summary"
-    _mprov = _mprov_mod.describe_results([r for d in data for r in d.results])
+    _mprov = _mprov_mod.describe_results([r for d in data for r in d.results], known_limits.recorded(data))
     rows = [
         *_provenance_rows(
             data[0].computed_at if data else None,
@@ -1695,7 +1703,7 @@ def _compute_contribution_analysis(
 async def calculate_contribution_analysis(
     body: ContributionAnalysisRequest,
 ) -> ContributionAnalysisResult:
-    return await run_heavy(_calculate_contribution_analysis_sync, body=body)
+    return await run_heavy(_calculate_contribution_analysis_sync, body=body, calculation="contribution analysis")
 
 
 def _calculate_contribution_analysis_sync(
@@ -1866,6 +1874,7 @@ def _build_multi_year_result(
     "/lca/contribution-analysis/multi-year",
     response_model=MultiYearContributionTaskStarted,
 )
+@project_gate.calculates("contribution analysis")
 async def start_multi_year_contribution(
     body: MultiYearContributionRequest,
 ) -> MultiYearContributionTaskStarted:
@@ -2003,7 +2012,8 @@ async def start_multi_year_contribution(
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread("contribution analysis", _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return MultiYearContributionTaskStarted(
         task_id=task_id,
         planned_years=sorted_years,
@@ -2486,7 +2496,8 @@ def disambiguate_item_labels(
 
 
 @router.post("/lca/calculate-multi-product", response_model=MultiProductLCAResult,
-             dependencies=[Depends(verify_project_state)])
+             dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("multi-item comparison")
 async def calculate_multi_product_lca(body: MultiProductLCARequest) -> MultiProductLCAResult:
     """Compute N independent LCAs (mixed archetype + activity items)
     for side-by-side comparison.

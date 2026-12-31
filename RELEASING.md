@@ -62,13 +62,19 @@ catch most of a miss, but not the README badge, CITATION.cff or the CHANGELOG.
 | `mapper-frontend/package-lock.json` | The two root entries: the top-level `"version"` and `packages[""].version`. |
 | `mapper-backend/pyproject.toml` | `version`. This is the single source the backend serves. |
 | `mapper-backend/mapper/__init__.py` | The literal fallback returned by `_detect_version()` |
+| `mapper-mcp/package.json` | `"version"`. The connector reports it, and it names the `.mcpb`. |
+| `mapper-mcp/package-lock.json` | The two root entries, as for the frontend |
 | `mapper-backend/tests/test_version_single_source.py` | The two asserted literals |
 | `mapper-frontend/tests/logsPanelFeedback.test.tsx`, `logsRevealSavedFile.test.tsx` | The `LogsPanel version="..."` fixtures |
 | `README.md` | The version badge |
 | `CITATION.cff` | `version`, and `date-released` set to the release date. The concept DOI `10.5281/zenodo.22246255` never changes: it always resolves to the latest version. |
 | `CHANGELOG.md` | Rename the `[x.y.z] (unreleased)` heading to `[x.y.z] — YYYY-MM-DD` |
 
-The 0.3.1 version commit (`496df7d`) touched exactly these 13 files.
+The 0.3.1 version commit (`496df7d`) touched exactly these files, except the two
+of `mapper-mcp`, which came later.
+
+**Version check of the connector:** `npm ci && npm test` in `mapper-mcp` fails
+when its version differs from `mapper-backend/pyproject.toml`.
 
 Between releases the version is already set to the next number, with
 "(unreleased)" in the CHANGELOG (for example #184). This keeps test builds
@@ -138,6 +144,22 @@ Rules that hold throughout:
   `osascript`. For 0.3.1 the previous app and the Caches folder were moved to
   the Trash rather than deleted, and `pkill -f` was avoided.
 
+## 2b. Connector for Claude Desktop (`.mcpb`)
+
+One file for macOS and Windows. Build it on the Mac from the same commit and the
+same clean tree as the Mac app (Node 20.11 or newer):
+
+```bash
+cd mapper-mcp
+npm ci
+npm test
+npm run pack:mcpb -- /Users/leo_frht/PhD/MApper-releases/<version>
+```
+
+The script checks the version, validates the manifest, packs
+`MApper-MCP_<version>.mcpb` and prints its path, size and SHA-256. Record these in
+the build log. The file is not signed.
+
 ## 3. Tag the exact commit that was built
 
 Tag the commit recorded in the build log, not whatever `main` is by then. For
@@ -155,6 +177,8 @@ So, right after pushing the tag:
 
 - Create the release for the tag **as a draft**.
 - Attach `MApper_<version>_aarch64.dmg` to it.
+- Attach `MApper-MCP_<version>.mcpb` to it, and put its SHA-256 in the release
+  notes.
 
 For 0.3.1, from the GitHub records:
 - The release was created at 04:03:58Z.
@@ -188,14 +212,14 @@ made `conda init --all` fail on the Windows runner ("needs sudo" on
   a PR and let the Windows CI job prove it.
 - Change both files together, so CI tests what the release build uses.
 
-## 6. Publish, only when both assets are attached and verified
+## 6. Publish, only when all three assets are attached and verified
 
 Publish the draft only when:
 
-- both `MApper_<version>_aarch64.dmg` and `MApper_<version>_x64-setup.exe` are
-  attached;
-- the DMG's SHA-256 matches the build log (GitHub shows a `sha256:` digest per
-  asset);
+- `MApper_<version>_aarch64.dmg`, `MApper_<version>_x64-setup.exe` and
+  `MApper-MCP_<version>.mcpb` are attached;
+- the SHA-256 of the DMG and of the `.mcpb` match the build log (GitHub shows a
+  `sha256:` digest per asset);
 - the installer size and hash match the Windows run's log ("bytes", "sha256").
 
 Publishing is the irreversible step: it is what Zenodo archives (next step).

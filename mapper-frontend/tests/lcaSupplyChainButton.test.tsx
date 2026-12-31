@@ -263,6 +263,100 @@ describe('Supply chain tree: explicit button', () => {
   })
 })
 
+// The score has its own card, always first. Before, it was inside the "two or more activities"
+// branch, so one activity with one indicator showed no score until the tree was built.
+describe('Activity results: the score card', () => {
+  const GWP = ['EF v3.1', 'climate change', 'GWP100']
+  const ACID = ['EF v3.1', 'acidification', 'accumulated exceedance (AE)']
+  const row = (method: string[], score: number, unit: string, contributions: any[] = []) =>
+    ({ method, method_label: method.join(' › '), score, unit, contributions })
+  const card = (c: HTMLElement) => {
+    const cards = c.querySelectorAll('[data-testid="lca-activity-score"]')
+    expect(cards).toHaveLength(1)
+    return cards[0] as HTMLElement
+  }
+  // `calculate` waits for the tree button, which these layouts do not have.
+  const pressCalculate = async (c: HTMLElement) => {
+    const btn = Array.from(c.querySelectorAll('button')).find((b) => /^\s*Calculate/.test(b.textContent ?? '')) as HTMLButtonElement
+    await waitFor(() => expect(btn.disabled).toBe(false))
+    await click(btn)
+  }
+  const precedes = (a: Element, b: Element) =>
+    expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  it('one activity, one indicator: score, unit and indicator are shown before and after the tree', async () => {
+    const { container } = await mount()
+    await calculate(container)
+    expect(q(container, 'tree-panel')).toBeNull()
+    for (const text of ['12.3', 'kg CO2 eq', 'climate change', 'GWP100']) {
+      expect(card(container).textContent).toContain(text)
+    }
+    expect(q(container, 'lca-score-year')).toBeNull()      // single year: no year next to the unit
+    precedes(card(container), q(container, 'lca-build-tree')!)
+
+    await click(q(container, 'lca-build-tree')!)
+    await answer(0)
+    await waitFor(() => expect(q(container, 'tree-panel')).not.toBeNull())
+    expect(card(container).textContent).toContain('12.3')
+    precedes(card(container), q(container, 'tree-panel')!)
+  })
+
+  it('one activity, two indicators: the card follows the indicator selected in the list', async () => {
+    vi.mocked(client.calculateActivityLCA).mockResolvedValue({
+      results: [row(GWP, 12.3, 'kg CO2 eq'), row(ACID, 0.45, 'mol H+ eq')], elapsed_seconds: 0.4,
+    } as any)
+    const { container } = await mount()
+    await calculate(container)
+    expect(card(container).textContent).toContain('12.3')
+    expect(card(container).textContent).not.toContain('acidification')
+
+    const item = Array.from(container.querySelectorAll('button')).find((b) => /mol H\+ eq/.test(b.textContent ?? ''))!
+    await click(item)
+    expect(card(container).textContent).toContain('acidification')
+    expect(card(container).textContent).toContain('mol H+ eq')
+    expect(card(container).textContent).not.toContain('12.3')
+  })
+
+  it('one activity, one indicator, multi-year mode: the card shows the score and its year', async () => {
+    const pattern = 'ei-3.10_premise_remind_SSP2-NPi'
+    vi.mocked(client.getDatabases).mockResolvedValue([
+      ...DBS,
+      ...[2030, 2040].map((year) => ({
+        name: `${pattern}_${year}`, records: 90, modified: null, is_prospective: true,
+        prospective_meta: { base_db: 'ei-3.10', iam: 'remind', ssp: 'SSP2-NPi', year, mode: 'separate' },
+      })),
+    ] as any)
+    const set = useSessionStateStore.getState().setValue
+    set('lcaCalculator.computePattern', pattern)
+    set('lcaCalculator.computeYear', 2040)
+    set('lcaCalculator.yearMode', 'multi')
+    const { container } = await mount()
+    await waitFor(() => expect(container.querySelectorAll('option').length).toBeGreaterThan(1))
+    await pressCalculate(container)
+    await waitFor(() => expect(container.textContent).toContain('Multi-year trajectory'))
+    expect(card(container).textContent).toContain('12.3')
+    expect(card(container).querySelector('[data-testid="lca-score-year"]')!.textContent).toBe('in 2040')
+    const section = Array.from(container.querySelectorAll('strong')).find((e) => e.textContent === 'Multi-year trajectory')!
+    precedes(card(container), section)
+  })
+
+  it('two activities: exactly one score card, and the contributions chart is still there', async () => {
+    const other = { ...ACT, key: 'ei-3.10|c2', code: 'c2', name: 'market for steel' }
+    const share = (a: ActivitySummary, impact: number, percentage: number) =>
+      ({ code: a.code, name: a.name, location: 'GLO', demand_amount: 1, demand_unit: 'kg', impact, percentage })
+    vi.mocked(client.calculateActivityLCA).mockResolvedValue({
+      results: [row(GWP, 12.3, 'kg CO2 eq', [share(ACT, 10, 81.3), share(other, 2.3, 18.7)])], elapsed_seconds: 0.4,
+    } as any)
+    useSessionStateStore.getState().setValue('lcaCalculator.actDemand', [{ act: ACT, amount: 1 }, { act: other, amount: 1 }])
+    const { container } = await mount()
+    await pressCalculate(container)
+    await waitFor(() => expect(container.textContent).toContain('Contributions by activity'))
+    expect(card(container).textContent).toContain('12.3')
+    expect(container.querySelector('.recharts-wrapper')).not.toBeNull()
+    expect(q(container, 'lca-build-tree')).toBeNull()
+  })
+})
+
 describe('LCA Architect: Export XLSX header button', () => {
   it('is the standard Button, secondary, with no inline overrides', async () => {
     const ref = render(<Button variant="secondary">x</Button>)

@@ -39,6 +39,7 @@ export type DiagnosticSurface =
   | 'database-explorer'
   | 'prospective-links'
   | 'foreground-year'
+  | 'known-limits'
   | 'lca-calculator'
   | 'help-only'
 

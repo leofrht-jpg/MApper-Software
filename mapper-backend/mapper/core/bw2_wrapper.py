@@ -27,6 +27,7 @@ from scipy.sparse.linalg import spsolve, splu
 from mapper.core import project_storage
 from mapper.core.prospective_writes import is_searchable
 from mapper.core.brightway_lock import holds_brightway_write
+from mapper.core.project_gate import changes_project, project_change
 
 logger = logging.getLogger(__name__)
 
@@ -45,12 +46,14 @@ def list_projects() -> list[dict]:
     ]
 
 
+@changes_project("project switch")
 @holds_brightway_write("project switch")
 def switch_project(name: str) -> str:
     bw2data.projects.set_current(name)
     return get_current_project()
 
 
+@changes_project("project create")
 @holds_brightway_write("project create")
 def create_project(name: str) -> str:
     """Create a new empty brightway2 project and switch to it."""
@@ -64,6 +67,7 @@ def create_project(name: str) -> str:
     return name
 
 
+@changes_project("project copy")
 @holds_brightway_write("project copy")
 def duplicate_project(source: str, new_name: str) -> str:
     """Copy ``source`` project into ``new_name`` and leave ``new_name`` active."""
@@ -88,6 +92,7 @@ def duplicate_project(source: str, new_name: str) -> str:
     return new_name
 
 
+@changes_project("project rename")
 @holds_brightway_write("project rename")
 def rename_project(name: str, new_name: str) -> str:
     """Rename ``name`` to ``new_name``, carrying MApper's storage with it.
@@ -130,6 +135,7 @@ def rename_project(name: str, new_name: str) -> str:
     return new_name
 
 
+@changes_project("project delete")
 @holds_brightway_write("project delete")
 def delete_project(name: str) -> str:
     """Delete ``name``. Refuses to delete the only remaining project.
@@ -149,7 +155,6 @@ def delete_project(name: str) -> str:
     return get_current_project()
 
 
-@holds_brightway_write("project export")
 def export_project(name: str, mode: str = "modelling") -> Path:
     """Write a project archive to a TEMP FILE and return its path.
 
@@ -181,13 +186,35 @@ def export_project(name: str, mode: str = "modelling") -> Path:
     if name not in projects:
         raise ValueError(f"Project '{name}' does not exist")
 
+    # Only an export of another project changes the current one (and puts it back).
+    if name == get_current_project():
+        return _export_to_file(name, mode)
+    with project_change("project export"):
+        return _export_to_file(name, mode)
+
+
+@holds_brightway_write("project export")
+def _export_to_file(name: str, mode: str) -> Path:
     original = get_current_project()
+    if original == name:
+        return _write_archive(name, mode)
+    # Entered already, unless the project was switched while this waited for the
+    # write lock. The gate refuses instead of waiting, so asking here is safe.
+    with project_change("project export"):
+        try:
+            bw2data.projects.set_current(name)
+            return _write_archive(name, mode)
+        finally:
+            if original in {p.name for p in bw2data.projects}:
+                bw2data.projects.set_current(original)
+
+
+def _write_archive(name: str, mode: str) -> Path:
+    """The archive of ``name``, which is the current project."""
     fd, tmp_path = tempfile.mkstemp(suffix=".tar.gz", prefix="mapper-export-")
     os.close(fd)
     out = Path(tmp_path)
     try:
-        bw2data.projects.set_current(name)
-
         from mapper.api.bom import _proj_archetypes
 
         try:
@@ -223,11 +250,9 @@ def export_project(name: str, mode: str = "modelling") -> Path:
     except Exception:
         out.unlink(missing_ok=True)
         raise
-    finally:
-        if original != name and original in {p.name for p in bw2data.projects}:
-            bw2data.projects.set_current(original)
 
 
+@changes_project("project import")
 @holds_brightway_write("project import")
 def import_project(data: bytes) -> str:
     """Create a new project from an exported tar.gz, disambiguating the name

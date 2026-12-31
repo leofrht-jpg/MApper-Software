@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pydantic import ValidationError
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File
 
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project, verify_project_state
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -30,6 +30,7 @@ from openpyxl.utils import get_column_letter
 from mapper.api.impact import _TASKS as IMPACT_TASKS, _TASK_LOCK as IMPACT_LOCK
 from mapper.api.dsm import _current_project, _get_system
 from mapper.core import aesa_session_storage, aesa_storage, sharing_preset_storage
+from mapper.core import project_gate
 from mapper.core import method_provenance as _mprov_mod
 from mapper.core.aesa_engine import (
     AESAEngine,
@@ -49,6 +50,7 @@ from mapper.core.aesa_engine import (
     resolve_sharing,
     suggest_method_mapping,
     aesa_coverage_gaps,
+    aesa_known_limits,
     resolve_method_mapping,
 )
 from mapper.models.aesa_schemas import (
@@ -363,7 +365,8 @@ def _resolve_config(body: AESAComputeRequest) -> AESAConfiguration:
     return AESAConfiguration(**raw)
 
 
-@router.post("/compute", response_model=AESAComputeResult, dependencies=[Depends(verify_project_state)])
+@router.post("/compute", response_model=AESAComputeResult, dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("AESA")
 async def post_compute(body: AESAComputeRequest) -> AESAComputeResult:
     from mapper.core.compute_metrics import measure_compute
     meter = measure_compute()
@@ -440,9 +443,9 @@ async def post_compute(body: AESAComputeRequest) -> AESAComputeResult:
         )
     else:
         result = AESAEngine.compute(impact.results, config, bset)
-    result.coverage_gaps = aesa_coverage_gaps(
-        impact.coverage_gaps, resolve_method_mapping(config, impact.results, bset)
-    )
+    mapping = resolve_method_mapping(config, impact.results, bset)
+    result.coverage_gaps = aesa_coverage_gaps(impact.coverage_gaps, mapping)
+    result.known_limits = aesa_known_limits(impact.known_limits, mapping)
     result.impact_basis = config.impact_basis
     result.lifetime_years = lifetime_years
 
@@ -1009,7 +1012,7 @@ def _aesa_method_provenance(config: AESAConfiguration, result: AESAComputeResult
     result reports, in the result's own order."""
     reported = list(dict.fromkeys(r.pb_id for r in result.results))
     mapped = [m.method_tuple for pb in reported for m in config.method_mapping if m.pb_id == pb]
-    return _mprov_mod.describe_methods(mapped)
+    return _mprov_mod.describe_methods(mapped, limits=result.known_limits)
 
 
 def _build_aesa_workbook(

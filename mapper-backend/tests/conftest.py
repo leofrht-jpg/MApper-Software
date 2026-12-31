@@ -29,11 +29,23 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
-import platformdirs
 import pytest
+
+from tests import _real_folders
+
+# ── No path back to the real folders ──────────────────────────────────────
+#
+# FIRST, before anything can import bw2data or mapper: every data folder is
+# temporary from here on, in this process and in its children. The REAL folders
+# are kept only for the comparison at the end of the run. The outer layer is
+# ``scripts/run_backend_tests.sh`` (macOS), which write-protects them.
+REAL = _real_folders.activate()
 
 
 # ── The real log file ─────────────────────────────────────────────────────
@@ -50,7 +62,7 @@ import pytest
 # test modules are collected, before any fixture runs. ``api/system.py`` also
 # binds ``LOG_FILE`` by value at import, so the environment variable has to be
 # in place before the first ``import mapper``.
-_REAL_LOG_DIR = Path(platformdirs.user_log_dir("mapper")).resolve()
+_REAL_LOG_DIR = REAL["mapper_logs"]
 _TEST_LOG_DIR = Path(tempfile.mkdtemp(prefix="mapper-test-logs-"))
 os.environ["MAPPER_LOG_DIR"] = str(_TEST_LOG_DIR)
 
@@ -91,22 +103,24 @@ logging.FileHandler.__init__ = _guarded_filehandler_init
 #
 # The MApper app, if it is running against the same data while the suite runs,
 # can also change them; the message says so.
-def _real_bw2_dir() -> Path | None:
-    env = os.environ.get("BRIGHTWAY2_DIR")
-    if env:
-        # CI points this at a scratch directory; nothing real to protect.
+#
+# Those two files miss a damaged id mapping and a write to the activities, so
+# size and modification time of the other files a write must touch are kept
+# too (``-wal``: where sqlite puts a write first).
+_BW2_FILES = ("mapping.pickle", "geomapping.pickle", "lci/databases.db", "lci/databases.db-wal")
+
+
+def _stat(f: Path) -> tuple[int, int] | None:
+    try:
+        st = f.stat()
+        return st.st_size, st.st_mtime_ns
+    except OSError:
         return None
-    base = Path(platformdirs.user_data_dir("Brightway3", "pylca"))
-    alt = Path(platformdirs.user_data_dir("Brightway3"))
-    for cand in (base, alt):
-        if cand.is_dir():
-            return cand
-    return None
 
 
-def _bw2_registry_fingerprint() -> dict[str, object]:
-    root = _real_bw2_dir()
-    if root is None:
+def _bw2_registry_fingerprint(root: Path | None = None) -> dict[str, object]:
+    root = REAL["brightway"] if root is None else root
+    if not root.is_dir():
         return {}
     out: dict[str, object] = {}
     for proj in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -124,6 +138,7 @@ def _bw2_registry_fingerprint() -> dict[str, object]:
                 entry["methods"] = len(json.loads(mf.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 entry["methods"] = "unreadable"
+        entry["files"] = {rel: _stat(proj / rel) for rel in _BW2_FILES}
         out[proj.name] = entry
     return out
 
@@ -158,6 +173,8 @@ def _bw2_changes(before: dict, after: dict) -> list[str]:
             lines.append(f"  {proj}: database registry changed")
         if b.get("methods") != a.get("methods"):
             lines.append(f"  {proj}: LCIA methods {b.get('methods')} -> {a.get('methods')}")
+        bf, af = b.get("files", {}), a.get("files", {})
+        lines += [f"  {proj}: file CHANGED {rel}" for rel in sorted(set(bf) | set(af)) if bf.get(rel) != af.get(rel)]
     return lines
 
 
@@ -173,11 +190,11 @@ def _bw2_changes(before: dict, after: dict) -> list[str]:
 # under the real project-data roots (size + mtime, stat only, nothing read) at
 # conftest import and again at the end, and fail the run on any difference,
 # naming the file and, for a DSM system, the system's name.
-_STORE_LEAVES = ("dsm", "mfa", "aesa", "parameters", "plca", "aesa_presets")
+_STORE_LEAVES = ("dsm", "mfa", "aesa", "parameters", "plca", "aesa_presets", "lcia_methods")
 
 
 def _real_store_base() -> Path:
-    return Path(platformdirs.user_data_dir("mapper"))
+    return REAL["mapper"]
 
 
 def _store_fingerprint(base: Path | None = None) -> dict[str, tuple[int, int]]:
@@ -224,6 +241,96 @@ def _store_changes(before: dict, after: dict, base: Path | None = None) -> list[
 _STORE_AT_START = _store_fingerprint()
 
 
+# ── Tests that read real projects ─────────────────────────────────────────
+#
+# Those with the ``live_storage`` fixture, and those marked ``real_data``: they
+# use whatever project is open, or need an ecoinvent database. They run only on
+# a copy. The folder must hold copies of ``Brightway3`` and ``mapper``.
+_NO_COPY = (
+    f"reads real projects: set {_real_folders.COPY_ENV} to a folder with a COPY "
+    "of the Brightway3 and mapper data folders"
+)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_data: reads real projects; runs only on a copy of them")
+    config._mapper_real_data_skipped = 0
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.environ.get(_real_folders.COPY_ENV):
+        return
+    for item in items:
+        if "live_storage" in getattr(item, "fixturenames", ()) or item.get_closest_marker("real_data"):
+            # In front of a file's own skipif, so that this reason is the one shown.
+            item.add_marker(pytest.mark.skipif(True, reason=_NO_COPY), append=False)
+            config._mapper_real_data_skipped += 1
+
+
+# ── No thread may outlive its test ────────────────────────────────────────
+#
+# The redirect makes a forgotten thread harmless to real data; it can still
+# write into the next test's project. Reported: non-daemon threads, and any
+# thread that runs code of ``mapper`` (its jobs are daemon threads). Not
+# reported: an idle worker of a thread pool, which waits for work and has none.
+_THREAD_WAIT = 5.0
+
+
+def _is_idle_pool_worker(t: threading.Thread) -> bool:
+    frame = sys._current_frames().get(t.ident)
+    while frame is not None:
+        name = frame.f_code.co_filename.replace("\\", "/")
+        if not name.endswith(("/queue.py", "/threading.py")):
+            return (name.endswith("concurrent/futures/thread.py") and frame.f_code.co_name == "_worker") or (
+                name.endswith("anyio/_backends/_asyncio.py") and frame.f_code.co_name == "run")
+        frame = frame.f_back
+    return False
+
+
+_MAPPER_CODE = str(Path(__file__).resolve().parents[1] / "mapper") + os.sep
+
+
+def _runs_mapper_code(t: threading.Thread) -> bool:
+    module = getattr(getattr(t, "_target", None), "__module__", None) or ""
+    frame = sys._current_frames().get(t.ident)
+    while frame is not None and not frame.f_code.co_filename.startswith(_MAPPER_CODE):
+        frame = frame.f_back
+    return frame is not None or module.split(".")[0] == "mapper"
+
+
+def _left_running(before: set[threading.Thread]) -> list[threading.Thread]:
+    def counts(t):
+        return t.is_alive() and (not t.daemon or _runs_mapper_code(t)) and not _is_idle_pool_worker(t)
+
+    return [t for t in threading.enumerate() if t not in before and counts(t)]
+
+
+def _check_threads(nodeid: str, before: set[threading.Thread], wait: float = _THREAD_WAIT) -> None:
+    deadline = time.monotonic() + wait
+    while (left := _left_running(before)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if left:
+        names = ", ".join(f"{t.name} [{getattr(getattr(t, '_target', None), '__qualname__', '?')}]" for t in left)
+        raise AssertionError(
+            f"{nodeid} left {len(left)} thread(s) running: {names}. "
+            "Release them and join them before the test ends."
+        )
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    item._mapper_threads_before = set(threading.enumerate())
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    # After every fixture of the test is torn down.
+    result = yield
+    _check_threads(item.nodeid, item._mapper_threads_before)
+    return result
+
+
 def pytest_sessionfinish(session, exitstatus):
     changes = _bw2_changes(_BW2_AT_START, _bw2_registry_fingerprint())
     if changes:
@@ -236,6 +343,10 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    skipped = getattr(config, "_mapper_real_data_skipped", 0)
+    if skipped:
+        terminalreporter.section("TESTS ON REAL PROJECTS NOT RUN", sep="-", yellow=True)
+        terminalreporter.line(f"{skipped} tests skipped: each {_NO_COPY}.")
     changes = getattr(config, "_mapper_bw2_changes", None)
     if changes:
         terminalreporter.section("REAL BRIGHTWAY PROJECTS WERE WRITTEN", sep="!", red=True)
@@ -313,7 +424,10 @@ _STORAGE_ROOTS = (
 
 @pytest.fixture
 def live_storage():
-    """Opt OUT of the redirect: this test reads the developer's real projects.
+    """Opt OUT of the per-test redirect: this test reads real projects.
+
+    Since 2026-12-30 that means a COPY of them: the test skips unless
+    ``MAPPER_TEST_DATA_COPY`` names one (see ``pytest_collection_modifyitems``).
 
     A handful of tests assert against live data on purpose -- the content-hash
     round-trip walks the real archetypes, and the paired Monte Carlo foreground
@@ -321,12 +435,8 @@ def live_storage():
     and are the only place that foreground carries any uncertainty at all. That
     is how the missing paired foreground was found in the first place.
 
-    They already skip when the project is absent, so they contribute nothing in
-    CI and never have; the value is entirely local. Redirecting them would have
-    turned six passing local tests into silent skips.
-
-    READING live data is what this permits. WRITING is still caught -- see
-    ``test_no_test_writes_to_the_live_store``, which does not exempt these.
+    They contribute nothing in CI and never have; the value is entirely local.
+    The number skipped is printed at the end of the run, so it stays visible.
     """
     yield
 
@@ -361,6 +471,7 @@ def _isolate_method_provenance(monkeypatch):
 
     monkeypatch.setattr(mp, "registered_metadata", lambda method: None)
     monkeypatch.setattr(mp, "library_sources", lambda: {})
+    monkeypatch.setattr(mp, "known_limits_for", lambda methods: [])
     yield
 
 
@@ -372,8 +483,8 @@ def _isolate_method_provenance(monkeypatch):
 # the failure names the offending test and does not depend on a reporting test
 # running last.
 #
-# Scoped to the seven project-data roots, resolved from platformdirs directly
-# rather than from the (redirected) module attributes. Deliberately NOT the
+# Scoped to the project-data roots (_STORE_LEAVES) of the REAL folder, found
+# before the redirect. Deliberately NOT the
 # whole user_data_dir: a premise import creates a `workspace` scratch dir
 # there, which is not project data and not ours to police.
 #
@@ -382,15 +493,7 @@ def _isolate_method_provenance(monkeypatch):
 
 
 def _live_roots():
-    import pathlib
-
-    import platformdirs
-
-    base = pathlib.Path(platformdirs.user_data_dir("mapper"))
-    return tuple(
-        (base / leaf).resolve()
-        for leaf in ("dsm", "mfa", "aesa", "parameters", "plca", "aesa_presets")
-    )
+    return tuple((REAL["mapper"] / leaf).resolve() for leaf in _STORE_LEAVES)
 
 
 class LiveStoreWriteError(AssertionError):
@@ -472,12 +575,11 @@ def _forbid_live_store_writes():
 
 # ── Brightway is live data too ───────────────────────────────────────────────
 #
-# The storage roots above are redirected; Brightway's own directory is NOT, and
-# cannot be cheaply (bw2data binds its project directory at import). So a test
-# that reaches a real ``Database.write()`` writes into whichever bw2 project is
-# current on the developer's machine. One did: the labelled-body case of
-# ``test_json_body_needs_content_type.py`` created an empty ``guard-db`` in
-# default, Battery Circularity and EVS40, where it sat in the database dropdown.
+# Brightway's directory is a temporary one for the whole run, or a copy of real
+# projects. This check dates from when it was the real one, and still names a
+# test that leaves a database behind in the open project: the labelled-body
+# case of ``test_json_body_needs_content_type.py`` created an empty
+# ``guard-db`` in three real projects, where it sat in the database dropdown.
 #
 # bw2 writes through sqlite, not ``Path.write_text``, so the write guard above
 # never saw it. This one compares the CURRENT project's database names before
@@ -487,7 +589,7 @@ def _forbid_live_store_writes():
 
 
 class LiveBrightwayWriteError(AssertionError):
-    """A test created a database in the developer's real Brightway project."""
+    """A test created a database in the open Brightway project of the run."""
 
 
 def _bw2_snapshot():
@@ -511,7 +613,7 @@ def _forbid_live_bw2_databases(request):
     added = sorted(after - before)
     if added:
         raise LiveBrightwayWriteError(
-            f"{request.node.nodeid} created database(s) {added} in the LIVE "
+            f"{request.node.nodeid} left database(s) {added} in the open "
             f"Brightway project {project!r}. Use the fake backend, or build the "
             "databases in a temporary project and delete it afterwards."
         )

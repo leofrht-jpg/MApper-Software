@@ -45,6 +45,7 @@ jobs:
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
       frontend: ${{ steps.diff.outputs.frontend }}
+      mcp: ${{ steps.diff.outputs.mcp }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,13 +62,14 @@ jobs:
             echo "event $EVENT: every suite counts as affected"
             echo "backend=true" >> "$GITHUB_OUTPUT"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "mcp=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Three-dot diff: what the PR changes relative to where it branched.
           files=$(git diff --name-only "$BASE...$HEAD")
           echo "changed files:"
           printf '%s\n' "$files" | sed 's/^/  /'
-          backend=false; frontend=false
+          backend=false; frontend=false; mcp=false
           # Backend: its code and tests (mapper-desktop.spec lives there too),
           # the conda environment, the scripts CI and the release builds call,
           # and any workflow file.
@@ -79,10 +81,17 @@ jobs:
           if printf '%s\n' "$files" | grep -qE '^(mapper-frontend/|\.github/workflows/|mapper-backend/tests/fixtures/export_names\.json$)'; then
             frontend=true
           fi
+          # MCP server: its code, the backend routes it calls and their
+          # environment, and any workflow file.
+          if printf '%s\n' "$files" | grep -qE '^(mapper-mcp/|mapper-backend/mapper/|environment\.yml$|\.github/workflows/)'; then
+            mcp=true
+          fi
           echo "backend affected: $backend"
           echo "frontend affected: $frontend"
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "mcp affected: $mcp"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "mcp=$mcp" >> "$GITHUB_OUTPUT"
 
   # ── Frontend ────────────────────────────────────────────────────────────────
   # Platform-independent (jsdom), so one runner is enough.
@@ -126,6 +135,55 @@ jobs:
       - name: Unit tests
         if: env.RUN == 'true'
         run: npx vitest run
+
+  # ── MCP server ──────────────────────────────────────────────────────────────
+  # Not a required check. The unit tests use a fake backend; the end-to-end test
+  # starts the real one on the synthetic demo project in a temporary folder.
+  mapper-mcp:
+    name: mapper-mcp
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mcp != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mapper-mcp
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mapper-mcp/package-lock.json
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Cache conda packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/conda_pkgs
+          key: conda-${{ runner.os }}-${{ hashFiles('environment.yml') }}
+          restore-keys: conda-${{ runner.os }}-
+
+      - uses: conda-incubator/setup-miniconda@v4
+        env:
+          CONDA_PKGS_DIRS: ${{ runner.temp }}/conda_pkgs
+        with:
+          miniforge-version: latest
+          activate-environment: map
+          environment-file: environment.yml
+          auto-activate-base: false
+
+      - name: End-to-end test on the demo project
+        shell: bash -el {0}
+        run: npm run test:e2e
 
   # ── Backend ─────────────────────────────────────────────────────────────────
   # macOS and Windows are the two platforms MApper ships desktop builds for.

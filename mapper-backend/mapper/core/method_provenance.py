@@ -41,7 +41,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
+from mapper.core import known_limits
 from mapper.core.method_labels import display_method
+from mapper.models.limit_schemas import KnownLimit
 
 #: The metadata row label. The same in every export.
 LABEL = "Impact assessment method"
@@ -53,6 +55,10 @@ NOTE = (
     "identity in the project. Unit is the unit the result was computed in. Source is where the "
     "method came from, as the MApper Method Library records it in the project open at export time."
 )
+
+#: Heading of the notices under the per-category table; absent without any.
+LIMITS_LABEL = "Known limits of these methods and databases"
+LIMITS_COLUMNS = ["Notice", "Indicators", "Databases"]
 
 NOT_RECORDED = "not recorded"
 UNKNOWN = "unknown"
@@ -86,6 +92,7 @@ class CategoryMethod:
 class MethodProvenance:
     families: list[str] = field(default_factory=list)
     categories: list[CategoryMethod] = field(default_factory=list)
+    limits: list[KnownLimit] = field(default_factory=list)
 
     @property
     def family_text(self) -> str:
@@ -180,16 +187,20 @@ def _source_from_metadata(meta: dict | None) -> str:
 #: real project and Method Library (``tests/conftest.py``).
 registered_metadata: Callable[[Method], dict | None] = _registered_metadata
 library_sources: Callable[[], dict[Method, str]] = _library_sources
+known_limits_for: Callable[[list[Method]], list[KnownLimit]] = known_limits.limits_for
 
 
 def describe_methods(
     methods: Iterable[Sequence[str]],
     units: Mapping[Method, str] | None = None,
+    limits: Iterable[KnownLimit] | None = None,
 ) -> MethodProvenance:
     """Families, and per category its tuple, unit and source, for a run's methods.
 
     ``methods`` in the result's own order; duplicates are listed once.
     ``units`` maps a tuple to the unit the result carries for it.
+    ``limits`` are the notices recorded with the result; None looks them up in
+    the project open now (each names the databases it is about).
     """
     ordered: list[Method] = []
     for m in methods:
@@ -217,15 +228,22 @@ def describe_methods(
             source = lib.get(t) if (meta is not None and t in lib) else _source_from_metadata(meta)
         unit = units.get(t) or (meta or {}).get("unit") or NOT_RECORDED
         categories.append(CategoryMethod(method=t, family=fam, unit=str(unit), source=source))
-    return MethodProvenance(families=families, categories=categories)
+    found = known_limits_for(ordered) if limits is None else limits
+    kept = [
+        KnownLimit(code=n.code, message=n.message, databases=n.databases, methods=hit)
+        for n in found if (hit := [m for m in n.methods if tuple(m) in ordered])]
+    return MethodProvenance(families=families, categories=categories, limits=kept)
 
 
-def describe_results(results: Iterable) -> MethodProvenance:
+def describe_results(
+    results: Iterable, limits: Iterable[KnownLimit] | None = None,
+) -> MethodProvenance:
     """``describe_methods`` over result rows that carry ``.method`` and ``.unit``."""
     rows = list(results or [])
     return describe_methods(
         (r.method for r in rows),
         {tuple(r.method): getattr(r, "unit", None) for r in rows if getattr(r, "unit", None)},
+        limits,
     )
 
 
@@ -244,5 +262,13 @@ def add_method_sheet(wb, prov: MethodProvenance) -> None:
         c.font = Font(bold=True)
     for cat in prov.categories:
         ws.append(cat.row())
+    if prov.limits:
+        ws.append([])
+        for row in ([LIMITS_LABEL], LIMITS_COLUMNS):
+            ws.append(row)
+            for c in ws[ws.max_row]:
+                c.font = Font(bold=True)
+        for n in prov.limits:
+            ws.append([n.message, "; ".join(format_tuple(m) for m in n.methods), "; ".join(n.databases)])
     for letter, width in zip("ABCDEF", (32, 34, 44, 70, 16, 60)):
         ws.column_dimensions[letter].width = width

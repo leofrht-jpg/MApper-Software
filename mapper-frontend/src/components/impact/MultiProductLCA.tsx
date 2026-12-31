@@ -67,6 +67,7 @@ import {
   type MultiProductItemResult,
 } from '../../api/client'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { KnownLimitsNote } from './KnownLimitsNote'
 import { ForegroundYearNote } from './ForegroundYearNote'
 import { useMonteCarloStore } from '../../stores/monteCarloStore'
 import { formatRunTime } from '../../utils/runTime'
@@ -1122,6 +1123,10 @@ function ResultsSection({
       <ForegroundYearNote
         items={result.items.flatMap((it) => (it.archetype_result ? [it.archetype_result] : []))}
         testId="multi-product-foreground"
+      />
+      <KnownLimitsNote
+        limits={result.items.flatMap((it) => (it.archetype_result ?? it.activity_result)?.known_limits ?? [])}
+        testId="multi-product-limits"
       />
       {/* Not-specified indicators, across every item: the cell markers only
           show in Table view, and Chart is the default. */}

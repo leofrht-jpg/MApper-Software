@@ -196,6 +196,7 @@ def _bw2_available() -> tuple[bool, str]:
 _ok, _why = _bw2_available()
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_prospective_years_static_returns_empty():
     """Static base DB → is_prospective=False, available_years=[]. Frontend
@@ -209,6 +210,7 @@ def test_prospective_years_static_returns_empty():
     assert out["available_years"] == []
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_prospective_years_strips_year_suffix():
     """If the caller passes a fully-qualified single-year DB name, the year
@@ -228,6 +230,7 @@ def test_prospective_years_strips_year_suffix():
     assert isinstance(out["available_years"], list)
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_cache_key_changes_when_compute_database_changes():
     """Same target + method but different compute_database must miss the
@@ -275,6 +278,7 @@ def test_cache_key_changes_when_compute_database_changes():
     )
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_compute_database_fallback_emits_warning_on_result():
     """When the compute_database is set but doesn't exist in the project,

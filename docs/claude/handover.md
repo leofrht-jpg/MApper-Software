@@ -108,7 +108,8 @@ The full steps are in `RELEASING.md`; this is the order and who does what.
    `environment.yml` and report the key versions. Build from that commit in a
    clean worktree (RELEASING.md section 2), port 8765 grep at four stages, then
    run the frozen sidecar's `--self-check-premise` and `--self-check-network`
-   (step 3a) and report both outputs. Save the dmg, its SHA-256 and the logs in
+   (step 3a) and report both outputs. Build the connector `.mcpb` from the same
+   commit (section 2b). Save the dmg, the `.mcpb`, their SHA-256 and the logs in
    `/Users/leo_frht/PhD/MApper-releases/<version>/`. If MApper is running, ask
    Leo to quit it; replace `/Applications/MApper.app` (old one to the Trash via
    Finder), check it reads the new version and its sidecar logs
@@ -116,7 +117,8 @@ The full steps are in `RELEASING.md`; this is the order and who does what.
 3. **"tag now"** (Claude Code): confirm `main` has not moved and CI is green, tag
    `vx.y.z` (annotated, "MApper x.y.z") on that commit, push only the tag, and
    create the **draft** release "MApper x.y.z" (not latest, not published) with
-   the dmg and the notes from the release PR (check they are not empty).
+   the dmg, the `.mcpb` and the notes from the release PR with the SHA-256 of the
+   `.mcpb` (check they are not empty).
 4. **Windows installer** (CI): the tag push starts `release-windows.yml`. It
    checks the pins and UMFPACK, freezes the sidecar, runs the premise and the
    network self-checks and a smoke start, builds the NSIS installer and uploads

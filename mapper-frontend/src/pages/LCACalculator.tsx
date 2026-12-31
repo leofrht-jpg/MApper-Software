@@ -30,6 +30,7 @@ import { useSessionState } from '../stores/sessionStateStore'
 import { useBOMStore } from '../stores/bomStore'
 import { StageBasisSelect } from '../components/impact/StageBasisSelect'
 import { ForegroundYearNote, PredatesEvolutionNote } from '../components/impact/ForegroundYearNote'
+import { KnownLimitsNote } from '../components/impact/KnownLimitsNote'
 import { LinkTranslationNote } from '../components/impact/LinkTranslationNote'
 import { Diagnostic } from '../components/ui/Diagnostic'
 import { YEARS_LOCKED_TOOLTIP, focusSelectByTestId } from '../components/impact/yearsLock'
@@ -832,6 +833,8 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
     ? arcResults.flatMap((r) => r.databases_used ?? []) : actResult?.databases_used) ?? [])]
   const linkSummaries = (fuMode === 'archetype'
     ? arcResults.flatMap((r) => r.link_translation ?? []) : actResult?.link_translation) ?? []
+  const knownLimits = fuMode === 'archetype'
+    ? arcResults.flatMap((r) => r.known_limits ?? []) : actResult?.known_limits
   // A static database has no base to fall back to: an activity it does not
   // hold (an authored one, say) stays in its own database, which is right.
   const staticSummaries = linkSummaries.filter((s) => !s.base_database)
@@ -875,6 +878,7 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
         />
       )}
       <LinkTranslationNote summaries={linkSummaries.filter((s) => s.base_database)} testId="lca-calculator-links" />
+      <KnownLimitsNote limits={knownLimits} testId="lca-calculator-limits" />
     </>
   ) : null
   const treeAction = (testId: 'lca-activity' | 'lca-archetype') => (
@@ -1733,6 +1737,22 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
 
                 {/* Main content */}
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  {/* Score card: always first, whatever the number of activities or indicators */}
+                  <div data-testid="lca-activity-score" style={cardStyle}>
+                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 'var(--tracking-wide)' }}>
+                      {methodPath(activeActResult.method)}
+                    </p>
+                    <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                      <span style={{ fontSize: 'var(--text-2xl)', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
+                        {fmt(activeActResult.score)}
+                      </span>
+                      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{activeActResult.unit}</span>
+                      {scoreYear != null && (
+                        <span data-testid="lca-score-year" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>in {scoreYear}</span>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Single-activity: full contribution analysis panel.
                       Multi-activity: per-activity bar chart (CA only runs for n=1). */}
                   {resultDemand.length === 1 ? (
@@ -1745,19 +1765,6 @@ export function LCACalculator({ onNavigateToExplorer: _onNavigateToExplorer }: L
                     )
                   ) : (
                     <>
-                  {/* Score card */}
-                  <div style={cardStyle}>
-                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 'var(--tracking-wide)' }}>
-                      {methodPath(activeActResult.method)}
-                    </p>
-                    <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                      <span style={{ fontSize: 'var(--text-2xl)', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
-                        {fmt(activeActResult.score)}
-                      </span>
-                      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{activeActResult.unit}</span>
-                    </div>
-                  </div>
-
                   {/* Per-activity contribution bar chart */}
                   {activeActResult.contributions.length > 0 && (
                     <div style={cardStyle}>

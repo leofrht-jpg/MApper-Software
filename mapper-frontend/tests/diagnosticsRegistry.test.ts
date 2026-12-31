@@ -51,7 +51,7 @@ describe('registry entries are well formed', () => {
   })
 })
 
-const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'authored-excel' | 'bom-validation-report'>, string> = {
+const OWNER: Record<Exclude<DiagnosticSurface, 'help-only' | 'known-limits' | 'authored-excel' | 'bom-validation-report'>, string> = {
   'bom-import-refusal': 'pages/LCAManager.tsx',
   'method-library': 'components/impact/MethodLibrary.tsx',
   'import-wizard': 'components/ImportWizard.tsx',
@@ -84,10 +84,14 @@ describe('every entry is used, or is help-only', () => {
     expect(src('components/authored/AuthoredExcel.tsx')).toContain('code={phase.code}')
   })
 
+  it('known-limits: the note renders the code of every notice it is given', () => {
+    expect(src('components/impact/KnownLimitsNote.tsx')).toContain('code={n.code}')
+  })
+
   it('help-only entries are the declared follow-up queue, and nothing else', () => {
     expect(entries.filter(([, e]) => e.surface === 'help-only').map(([c]) => c).sort()).toEqual([
       'authored_activity_linked', 'authored_database_linked', 'authored_validation_failed',
-      'import_rejected', 'project_state_mismatch', 'unlinked_materials', 'validation_failed',
+      'import_rejected', 'project_busy', 'project_state_mismatch', 'unlinked_materials', 'validation_failed',
     ])
   })
 

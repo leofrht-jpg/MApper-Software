@@ -32,7 +32,7 @@ import bw2data
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from mapper.api import tasks as task_registry
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project
 from mapper.api.tasks import CancelledOperation
 from mapper.models.schemas import (
     ArchetypeLCACalculateResult,
@@ -54,6 +54,7 @@ from mapper.api.bom import (
 )
 from mapper.api.dsm import _get_or_create_state, _get_system, simulate_for_scenario
 from mapper.models.dsm_schemas import BASE_SCENARIO_ID, get_scenario
+from mapper.core import project_gate
 from mapper.core import export_names as en
 from mapper.core import plca_storage
 from mapper.core.bom_engine import iter_all_materials, validation_error_count
@@ -118,6 +119,7 @@ from mapper.core.run_provenance import (
     provenance_rows as _provenance_rows,
     stamp as _run_stamp,
 )
+from mapper.core import known_limits
 from mapper.core import method_provenance as _mprov_mod
 from mapper.core.foreground_year import foreground_text
 
@@ -167,6 +169,17 @@ def _resolve_prospective_dbs(project: str, scenario) -> list[tuple[str, int]]:
     )
 
 
+def _databases_of_run(keys, prospective, base_db, link_translation) -> set[str]:
+    """The databases a fleet run computed in. A prospective run replaces the
+    base by its generated databases, unless some links fell back to it."""
+    used = {db for db, _code in keys}
+    if prospective:
+        if not any(s.fell_back for s in link_translation):
+            used.discard(base_db)
+        used |= {name for name, _year in prospective}
+    return used
+
+
 def _year_to_database_map(
     sim_years: list[int],
     prospective_dbs: list[tuple[str, int]],
@@ -201,7 +214,8 @@ def _year_to_database_map(
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
-@router.post("/calculate", dependencies=[Depends(verify_project_state)])
+@router.post("/calculate", dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("fleet impact assessment")
 async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
     mode = (body.mode or "").lower()
     if mode not in {"static", "projected"}:
@@ -648,6 +662,8 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
                     task_id=task_id, meta=sc_meta, results=sc_results,
                     elapsed_seconds=None,  # filled in by caller for single mode
                     coverage_gaps=coverage_gaps,
+                    known_limits=known_limits.limits_for(
+                        method_tuples, _databases_of_run(_fleet_keys, prosp, run_base, sc_meta.link_translation)),
                     authored_uncertainty=authored_uncertainty,
                     **_run_stamp(),
                 )
@@ -766,7 +782,8 @@ async def post_calculate(body: ImpactAssessmentRequest) -> dict[str, str]:
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread("fleet impact assessment", _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return {"task_id": task_id}
 
 
@@ -837,7 +854,8 @@ def _progress_runner(
     return runner
 
 
-@router.post("/calculate-scenarios", dependencies=[Depends(verify_project_state)])
+@router.post("/calculate-scenarios", dependencies=[Depends(verify_calculation_project)])
+@project_gate.calculates("fleet impact assessment")
 async def post_calculate_scenarios(body: ImpactAssessmentRequest) -> dict[str, dict[str, str]]:
     """Launch the impact pipeline once per scenario.
 
@@ -1269,7 +1287,7 @@ def _build_multi_scenario_workbook(
     _fleet_methods = [r.method for r in first_results]
     labels = [_short_method_label(r.method, _fleet_methods) for r in first_results]
     units = [r.unit for r in first_results]
-    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results])
+    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results], known_limits.recorded(s.result for s in scenarios))
     year_set: set[int] = set()
     for s in scenarios:
         for r in s.result.results:
@@ -1583,7 +1601,7 @@ def _build_multi_param_workbook(
     ws = wb.create_sheet("Summary")
     ws.sheet_properties.tabColor = "3ECFCF"
 
-    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results])
+    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results], known_limits.recorded(s.result for s in scenarios))
     meta_rows = [
         ("Project", system_name),
         ("Mode", mode_label),
@@ -1894,7 +1912,7 @@ def _build_multi_dsm_workbook(
     ws = wb.create_sheet("Summary")
     ws.sheet_properties.tabColor = "3ECFCF"
 
-    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results])
+    _mprov = _mprov_mod.describe_results([r for s in scenarios for r in s.result.results], known_limits.recorded(s.result for s in scenarios))
     meta_rows = [
         ("Project", system_name),
         ("Mode", mode_label),
@@ -2187,7 +2205,7 @@ def _build_multi_paired_workbook(
     ws = wb.create_sheet("Summary")
     ws.sheet_properties.tabColor = "3ECFCF"
 
-    _mprov = _mprov_mod.describe_results([r for p in pairs for r in p.result.results])
+    _mprov = _mprov_mod.describe_results([r for p in pairs for r in p.result.results], known_limits.recorded(p.result for p in pairs))
     meta_rows = [
         ("Project", system_name),
         ("Mode", "Paired DSM × LCI (co-varying)"),
@@ -2623,6 +2641,7 @@ async def post_export(body: ImpactExportRequest) -> Response:
         elapsed_seconds=result.elapsed_seconds,
         sim_result=sim,
         computed_at=result.computed_at,
+        limits=known_limits.recorded([r for r in (result, compare_partner) if r is not None]),
         mapper_version=result.mapper_version,
         coverage_entries=(
             [_CE(result.meta.mode.capitalize(), result.coverage_gaps, _methods_of(result)),
@@ -2827,7 +2846,7 @@ def _build_single_product_static_workbook(
         ", ".join(label for label, _ in scenarios)
         if is_multi else scenarios[0][0]
     )
-    _mprov = _mprov_mod.describe_results([r for _n, res in scenarios for r in res.results])
+    _mprov = _mprov_mod.describe_results([r for _n, res in scenarios for r in res.results], known_limits.recorded(res for _n, res in scenarios))
     cfg_rows: list[tuple[str, Any]] = [
         ("Archetype", archetype_name),
         ("Mode", "Single product · Static Background"),
@@ -3048,7 +3067,7 @@ def _build_single_product_prospective_workbook(
     ws_cfg = wb.create_sheet("Configuration")
     ws_cfg.sheet_properties.tabColor = "3ECFCF"
 
-    _mprov = _mprov_mod.describe_results([x for r in sorted_runs for x in r.result.results])
+    _mprov = _mprov_mod.describe_results([x for r in sorted_runs for x in r.result.results], known_limits.recorded(r.result for r in sorted_runs))
     cfg_rows: list[tuple[str, Any]] = [
         ("Archetype", archetype_name),
         ("Mode", "Single product · Prospective Background"),
@@ -3276,7 +3295,9 @@ def _build_single_product_comparison_workbook(
             years_set.add(r.year)
     years = sorted(years_set)
 
-    _mprov = _mprov_mod.describe_results([*static_result.results, *[x for r in sorted_runs for x in r.result.results]])
+    _mprov = _mprov_mod.describe_results(
+        [*static_result.results, *[x for r in sorted_runs for x in r.result.results]],
+        known_limits.recorded([static_result, *[r.result for r in sorted_runs]]))
     cfg_rows: list[tuple[str, Any]] = [
         ("Archetype", archetype_name),
         ("Mode", "Single product · Comparison (Projected − Static)"),
@@ -3651,7 +3672,9 @@ def _build_multi_product_workbook(body: MultiProductExportRequest):
     # label is what the header says.
     method_cols = _mp_unique_method_columns(result)
     method_labels = [lbl for _mk, lbl, _u in method_cols]
-    _mprov = _mprov_mod.describe_methods([mk for mk, _l, _u in method_cols], {mk: u for mk, _l, u in method_cols})
+    _mprov = _mprov_mod.describe_methods(
+        [mk for mk, _l, _u in method_cols], {mk: u for mk, _l, u in method_cols},
+        known_limits.recorded(p for it in result.items if (p := it.archetype_result or it.activity_result)))
 
     wb = Workbook()
 

@@ -637,6 +637,8 @@ export interface DSMLCAResult {
 }
 
 export interface DSMLCABatchResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null
@@ -742,7 +744,7 @@ async function requestCoded<T>(path: string, options: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (res.ok) return res.json()
   const body = await res.text()
-  _projectMismatch(res.status, body)
+  _projectRefusal(res.status, body)
   try {
     const detail = JSON.parse(body)?.detail
     if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.error === 'string') {
@@ -789,10 +791,15 @@ export function configureProjectGuard(
   _onProjectMismatch = onMismatch
 }
 
-/** When a refusal is the project guard's 409: start the project re-sync and return the
- *  backend's message, to show instead of the raw JSON answer. Null for any other failure. */
-function _projectMismatch(status: number, body: string): string | null {
-  if (status !== 409 || !body.includes('project_state_mismatch')) return null
+/** The message of a refusal about the open project, to show instead of the raw JSON
+ *  answer. Null for any other failure.
+ *  - `project_state_mismatch`: the backend is on another project, so this also starts the re-sync.
+ *  - `project_busy`: a calculation, a database job or a project change is running. The open
+ *    project is still the right one: no re-sync, which would drop the results on screen. */
+function _projectRefusal(status: number, body: string): string | null {
+  if (status !== 409) return null
+  const mismatch = body.includes('project_state_mismatch')
+  if (!mismatch && !body.includes('project_busy')) return null
   let message = _extractDetail(body)
   try {
     const m = JSON.parse(body)?.detail?.message
@@ -800,8 +807,23 @@ function _projectMismatch(status: number, body: string): string | null {
   } catch {
     // not JSON: keep the text as it came
   }
-  _onProjectMismatch?.(message)
+  if (mismatch) _onProjectMismatch?.(message)
   return message
+}
+
+/** The same refusal as an error that keeps its code, for a screen that shows it differently
+ *  from a failure (see `isProjectRefusal`). */
+function _projectRefusalError(status: number, body: string): CodedHttpError | null {
+  const message = _projectRefusal(status, body)
+  if (message === null) return null
+  const code = body.includes('project_state_mismatch') ? 'project_state_mismatch' : 'project_busy'
+  return new CodedHttpError(status, code, message, {})
+}
+
+/** True when a request was refused because of the open project: nothing was started, and the
+ *  message is a sentence for the user. */
+export function isProjectRefusal(e: unknown): boolean {
+  return e instanceof CodedHttpError && (e.code === 'project_busy' || e.code === 'project_state_mismatch')
 }
 
 function _withProjectHeader(options?: RequestInit): RequestInit {
@@ -846,7 +868,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(options))
   if (!res.ok) {
     const body = await res.text()
-    throw new HttpError(res.status, _projectMismatch(res.status, body) ?? _extractDetail(body))
+    throw _projectRefusalError(res.status, body) ?? new HttpError(res.status, _extractDetail(body))
   }
   return res.json()
 }
@@ -916,14 +938,15 @@ async function uploadFile<T>(path: string, file: File): Promise<T> {
   // Patch X1+++ — propagate the project guard header on file uploads
   // too (FormData bodies bypass the request() wrapper).
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader({ method: 'POST', body: form }))
-  if (!res.ok) {
-    const detail = await res.text()
-    if (res.status === 409 && detail.includes('project_state_mismatch')) {
-      if (_onProjectMismatch) _onProjectMismatch(_extractDetail(detail))
-    }
-    throw new Error(detail || `HTTP ${res.status}`)
-  }
+  if (!res.ok) throw await _transferError(res)
   return res.json()
+}
+
+/** The error of a failed file upload or download: a refusal about the project in plain
+ *  words, any other answer as it came. */
+async function _transferError(res: Response): Promise<Error> {
+  const body = await res.text()
+  return new Error(_projectRefusal(res.status, body) ?? (body || `HTTP ${res.status}`))
 }
 
 /**
@@ -945,7 +968,7 @@ export async function downloadCSV(path: string, fallback: string): Promise<void>
   // stock template on the subsystems router) resolve against the client's
   // declared project even if the backend's bw2 current project drifted.
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader({ method: 'POST' }))
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, fallback)
 }
 
@@ -1035,7 +1058,7 @@ export async function exportProject(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, mode }),
   }))
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) throw await _transferError(res)
   // The licence marker is in the server's name: `Project_full-LICENSED_...`.
   await saveResponse(res, exportName({
     kind: 'Project', subject: name, params: [mode === 'full' ? 'full-LICENSED' : 'modelling'],
@@ -1150,6 +1173,26 @@ export async function exportActivitySelection(
 
 export async function getMethods(): Promise<MethodFamily[]> {
   return request<MethodFamily[]>('/methods')
+}
+
+/** A known limit of a method or a database (backend: core/known_limits.py). */
+export interface KnownLimit {
+  /** Key of the help registry. */
+  code: string
+  message: string
+  /** The affected indicators, as full method tuples. */
+  methods: string[][]
+  /** The databases it is about. Empty when it is about the method. */
+  databases: string[]
+}
+
+export interface AESAKnownLimit extends KnownLimit {
+  pb_ids: string[]
+}
+
+/** The notices of the open project, with every affected method. */
+export async function getKnownLimits(): Promise<KnownLimit[]> {
+  return request<KnownLimit[]>('/methods/known-limits')
 }
 
 // ── Authored databases (activities defined by biosphere exchanges) ─────────
@@ -1367,9 +1410,7 @@ async function authoredExcelUpload<T>(path: 'validate' | 'import', file: File, n
   const res = await fetch(`${API_BASE}/authored-databases/excel/${path}${qs}`, _withProjectHeader({ method: 'POST', body: form }))
   if (!res.ok) {
     const detail = await res.text()
-    if (res.status === 409 && detail.includes('project_state_mismatch') && _onProjectMismatch) {
-      _onProjectMismatch(_extractDetail(detail))
-    }
+    _projectRefusal(res.status, detail) // re-syncs if needed; the dialog reads the structured answer itself
     throw new HttpError(res.status, detail || `HTTP ${res.status}`)
   }
   return res.json()
@@ -1669,6 +1710,8 @@ export interface ActivityLCAMethodResult {
 }
 
 export interface ActivityLCAResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
   /** Indicators the result cannot speak for (a partial authored activity). */
@@ -1750,6 +1793,8 @@ export interface LinkTranslationSummary {
 }
 
 export interface ArchetypeLCACalculateResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
@@ -2665,7 +2710,7 @@ export async function downloadDependencyRulesTemplate(
     `${API_BASE}/dsm/systems/${systemId}/dependency-rules/template?subsystem_id=${encodeURIComponent(subsystemId)}`,
     _withProjectHeader({ method: 'GET' }),
   )
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, templateName('dependency-rules', subsystemName, 'xlsx'))
 }
 
@@ -2688,7 +2733,7 @@ export async function importDependencyRules(
   if (res.status === 200 || res.status === 422) {
     return (await res.json()) as DependencyRuleImportResult
   }
-  throw new Error((await res.text()) || `HTTP ${res.status}`)
+  throw await _transferError(res)
 }
 
 export async function computeSubsystem(
@@ -3212,7 +3257,7 @@ export async function downloadSubsystemCohortMappingTemplate(
     `${API_BASE}/dsm/systems/${systemId}/cohort-mapping/template?subsystem_id=${encodeURIComponent(subsystemId)}`,
     _withProjectHeader({ method: 'GET' }),
   )
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  if (!res.ok) throw await _transferError(res)
   await saveResponse(res, templateName('cohort-mappings', subsystemName, 'xlsx'))
 }
 
@@ -3232,7 +3277,7 @@ export async function importSubsystemCohortMapping(
   if (res.status === 200 || res.status === 422) {
     return (await res.json()) as SubsystemCohortMappingImportResult
   }
-  throw new Error((await res.text()) || `HTTP ${res.status}`)
+  throw await _transferError(res)
 }
 
 export interface DSMLCARunOptions {
@@ -3532,6 +3577,8 @@ export async function startPLCAGeneration(body: PLCAGenerateRequest): Promise<PL
   }))
   if (!res.ok) {
     const text = await res.text()
+    const refusal = _projectRefusalError(res.status, text)
+    if (refusal) throw refusal
     // A refusal (unsupported ecoinvent version, no key) carries a sentence
     // meant for the user in `detail`; show that, not the raw JSON.
     let detail: unknown = null
@@ -3662,6 +3709,8 @@ export interface ImpactAssessmentMeta {
 }
 
 export interface ImpactAssessmentResult {
+  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
   coverage_gaps?: CoverageGap[] | null
@@ -3847,7 +3896,7 @@ export async function startImpactCalculation(body: ImpactAssessmentRequest): Pro
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate failed: ${res.status} ${detail}`)
+    throw new Error(_projectRefusal(res.status, detail) ?? `POST /impact/calculate failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -3865,7 +3914,7 @@ export async function startImpactScenarios(
   }))
   if (!res.ok) {
     const detail = await res.text()
-    throw new Error(_projectMismatch(res.status, detail) ?? `POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
+    throw new Error(_projectRefusal(res.status, detail) ?? `POST /impact/calculate-scenarios failed: ${res.status} ${detail}`)
   }
   return res.json()
 }
@@ -4540,6 +4589,8 @@ export interface AESAAxisEntry { id: string; label: string; definition: string[]
 export interface AESACell { case: string; sharing: string; results: SustainabilityRatioResult[] }
 
 export interface AESAComputeResult {
+  /** Known limits of the mapped indicators, with the boundaries they feed. */
+  known_limits?: AESAKnownLimit[] | null
   /** PB axes whose SR rests on a partial authored activity: unknown, not small. */
   coverage_gaps?: AESACoverageGap[] | null
   config_id: string | null
@@ -4625,7 +4676,7 @@ async function _aesaJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, _withProjectHeader(init))
   if (!res.ok) {
     const body = await res.text()
-    throw new Error(_projectMismatch(res.status, body) ?? `${init?.method ?? 'GET'} ${path} failed: ${res.status} ${body}`)
+    throw new Error(_projectRefusal(res.status, body) ?? `${init?.method ?? 'GET'} ${path} failed: ${res.status} ${body}`)
   }
   return res.json()
 }
@@ -5120,11 +5171,7 @@ export async function uploadCustomLcaMethod(
     method: 'POST',
     body: fd,
   }))
-  if (!res.ok) {
-    let detail: string
-    try { detail = (await res.json()).detail ?? (await res.text()) } catch { detail = await res.text() }
-    throw new Error(detail || `POST /impact/methods/install-custom failed: ${res.status}`)
-  }
+  if (!res.ok) throw await uploadFailure(res, 'The upload')
   return res.json()
 }
 
@@ -5165,10 +5212,15 @@ export interface EcoinventFileInstallReport {
   skipped: number
 }
 
+/** The error of a failed upload: a refusal about the project keeps its code. */
+async function uploadFailure(res: Response, what: string): Promise<Error> {
+  const text = await res.text().catch(() => '')
+  return _projectRefusalError(res.status, text) ?? new Error(uploadFailureMessage(res, text, what))
+}
+
 /** The message a failed upload response carries, never empty: the backend's `detail`
  *  (a string, or an object with a `message`), else the body, else the status. */
-async function uploadFailureMessage(res: Response, what: string): Promise<string> {
-  const text = await res.text().catch(() => '')
+function uploadFailureMessage(res: Response, text: string, what: string): string {
   let detail: unknown = null
   try { detail = JSON.parse(text)?.detail } catch { /* not JSON */ }
   if (typeof detail === 'string' && detail.trim()) return detail
@@ -5197,7 +5249,7 @@ export async function previewEcoinventLciaFile(
     method: 'POST',
     body: ecoinventFileForm(file, masterData, ecoinventVersion),
   }))
-  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The preview'))
+  if (!res.ok) throw await uploadFailure(res, 'The preview')
   return res.json()
 }
 
@@ -5211,7 +5263,7 @@ export async function installEcoinventLciaFile(
     method: 'POST',
     body: fd,
   }))
-  if (!res.ok) throw new Error(await uploadFailureMessage(res, 'The install'))
+  if (!res.ok) throw await uploadFailure(res, 'The install')
   return res.json()
 }
 

@@ -20,6 +20,7 @@ the background does can hide or imitate a change of the foreground.
 from __future__ import annotations
 
 import gc
+import os
 import shutil
 import uuid
 from contextlib import contextmanager
@@ -107,6 +108,9 @@ def world(archetypes: list[Archetype], co2: dict[str, float] | None = None):
     original = projects.current
     project = f"pytest-foreground-year-{uuid.uuid4().hex[:8]}"
     temp_dir = projects._use_temp_directory()  # throwaway base dir, not the real one
+    # Temp mode keeps the project registry in ":memory:", one per connection, so a
+    # worker thread would see no projects. A file behaves like the real app.
+    projects.db.change_path(os.path.join(temp_dir, "projects.db"))
     try:
         projects.set_current(project)
         bw2data.Database(BIO).write({

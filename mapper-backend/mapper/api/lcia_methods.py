@@ -33,10 +33,11 @@ from pydantic import BaseModel
 
 from mapper.api import tasks as task_registry
 from mapper.api.heavy import run_heavy
-from mapper.api.project_guard import verify_project_state
+from mapper.api.project_guard import verify_calculation_project
 from mapper.api.tasks import CancelledOperation
 from mapper.core import lcia_ecoinvent_file as ei_file
 from mapper.core import lcia_method_engine as lme
+from mapper.core import project_gate
 from mapper.core.lcia_method_engine import (
     InstallError,
     SUPPORTED_EI_VERSIONS,
@@ -137,7 +138,8 @@ async def get_library() -> LibraryResponse:
     )
 
 
-@router.post("/install", response_model=InstallTaskResponse)
+@router.post("/install", response_model=InstallTaskResponse, dependencies=[Depends(verify_calculation_project)])
+@project_gate.runs_database_job(project_gate.LCIA_INSTALL)
 async def post_install(body: InstallRequest) -> InstallTaskResponse:
     # Validate up-front so the client sees errors immediately rather than via WS.
     entry = lme._registry_entry(body.method_id)
@@ -198,11 +200,13 @@ async def post_install(body: InstallRequest) -> InstallTaskResponse:
         finally:
             task_registry.unregister(task_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread(project_gate.LCIA_INSTALL, _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return InstallTaskResponse(task_id=task_id, method_id=body.method_id)
 
 
-@router.post("/install-custom", response_model=InstallTaskResponse)
+@router.post("/install-custom", response_model=InstallTaskResponse, dependencies=[Depends(verify_calculation_project)])
+@project_gate.runs_database_job(project_gate.LCIA_INSTALL)
 async def post_install_custom(
     file: UploadFile = File(...),
     # bw2io.ExcelLCIAImporter requires name (as a tuple), description, unit.
@@ -285,7 +289,8 @@ async def post_install_custom(
             except Exception:
                 pass
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread(project_gate.LCIA_INSTALL, _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return InstallTaskResponse(task_id=task_id, method_id="pending_custom")
 
 
@@ -330,7 +335,7 @@ async def post_ecoinvent_file_preview(
         return ei_file.preview(workbook, master, linked)
 
     try:
-        return await run_heavy(_run)
+        return await run_heavy(_run, calculation="preview of an LCIA file")
     except InstallError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     finally:
@@ -340,8 +345,9 @@ async def post_ecoinvent_file_preview(
 @router.post(
     "/ecoinvent-file/install",
     response_model=InstallTaskResponse,
-    dependencies=[Depends(verify_project_state)],
+    dependencies=[Depends(verify_calculation_project)],
 )
+@project_gate.runs_database_job(project_gate.LCIA_INSTALL)
 async def post_ecoinvent_file_install(
     file: UploadFile = File(...),
     master_data: UploadFile = File(...),
@@ -406,7 +412,8 @@ async def post_ecoinvent_file_install(
             task_registry.unregister(task_id)
             _unlink(wb_path, md_path)
 
-    threading.Thread(target=_run, daemon=True).start()
+    with project_gate.handed_to_thread(project_gate.LCIA_INSTALL, _run) as worker:
+        threading.Thread(target=worker, daemon=True).start()
     return InstallTaskResponse(task_id=task_id, method_id="pending_ecoinvent_file")
 
 

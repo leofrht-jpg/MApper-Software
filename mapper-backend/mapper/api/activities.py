@@ -31,8 +31,11 @@ from mapper.models.schemas import (
     MethodFamily,
 )
 
+from mapper.models.limit_schemas import KnownLimit
+
 from mapper.api.cohort_export import download_response, excel_response_from_bytes
 from mapper.core import export_names as en
+from mapper.core import known_limits
 
 
 router = APIRouter()
@@ -153,3 +156,10 @@ async def get_activity(database_name: str, code: str) -> ActivityDetail:
 @router.get("/methods", response_model=list[MethodFamily])
 async def list_methods() -> list[MethodFamily]:
     return [MethodFamily(**f) for f in await run_in_threadpool(get_methods)]
+
+
+@router.get("/methods/known-limits", response_model=list[KnownLimit])
+async def list_known_limits() -> list[KnownLimit]:
+    """The notices of the open project, with every affected method. Separate from
+    ``/methods`` so the picker never waits for it; cached per project."""
+    return await run_in_threadpool(known_limits.limits_for)

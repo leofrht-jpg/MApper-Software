@@ -15,6 +15,7 @@ import {
   type CohortMappingEntry,
   type DSMLCAResult,
   type CoverageGap,
+  type KnownLimit,
   type DSMScalingRule,
   type DSMScenario,
   type DSMSystemState,
@@ -114,6 +115,7 @@ interface DSMStore {
   dsmLCAWarnings: string[]
   /** Indicators the last run cannot speak for (partial authored activities). */
   dsmLCACoverageGaps: CoverageGap[] | null
+  dsmLCAKnownLimits: KnownLimit[] | null
   selectedResultIndex: number
   scalingRules: DSMScalingRule[]
   isLoading: boolean
@@ -241,7 +243,7 @@ const INITIAL: Pick<
   | 'systems' | 'activeSystem' | 'systemState' | 'simulationResult'
   | 'multiScenarioResult' | 'lastRunScenarioIds' | 'lastRunCases'
   | 'activeView' | 'selectedYear' | 'stackByDimension' | 'cohortMappings' | 'cohortRowColors'
-  | 'dsmLCAResults' | 'dsmLCAWarnings' | 'dsmLCACoverageGaps' | 'selectedResultIndex' | 'scalingRules'
+  | 'dsmLCAResults' | 'dsmLCAWarnings' | 'dsmLCACoverageGaps' | 'dsmLCAKnownLimits' | 'selectedResultIndex' | 'scalingRules'
   | 'isLoading' | 'isSimulating' | 'isCalculatingLCA' | 'materialFlows'
   | 'materialFlowLoading'
   | 'materialFlowsRuns' | 'materialFlowAxis' | 'activeMaterialFlowScenario'
@@ -261,6 +263,7 @@ const INITIAL: Pick<
   dsmLCAResults: [],
   dsmLCAWarnings: [],
         dsmLCACoverageGaps: null,
+        dsmLCAKnownLimits: null,
   selectedResultIndex: 0,
   scalingRules: [],
   isLoading: false,
@@ -315,6 +318,7 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
         dsmLCAResults: [],
         dsmLCAWarnings: [],
         dsmLCACoverageGaps: null,
+        dsmLCAKnownLimits: null,
         selectedResultIndex: 0,
         scalingRules: resolveActiveScalingRules(state),
         materialFlows: null,
@@ -353,6 +357,7 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
         dsmLCAResults: [],
         dsmLCAWarnings: [],
         dsmLCACoverageGaps: null,
+        dsmLCAKnownLimits: null,
         selectedResultIndex: 0,
         scalingRules: resolveActiveScalingRules(state),
         materialFlows: null,
@@ -390,6 +395,7 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
         dsmLCAResults: [],
         dsmLCAWarnings: [],
         dsmLCACoverageGaps: null,
+        dsmLCAKnownLimits: null,
         selectedResultIndex: 0,
         scalingRules: resolveActiveScalingRules(state),
         materialFlows: null,
@@ -757,6 +763,7 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
         dsmLCAWarnings: batch.warnings ?? [],
         // null = not recorded; never collapse it into [] ("checked, none").
         dsmLCACoverageGaps: batch.coverage_gaps ?? null,
+        dsmLCAKnownLimits: batch.known_limits ?? null,
         selectedResultIndex: 0,
         isCalculatingLCA: false,
       })
@@ -820,6 +827,7 @@ export const useDSMStore = create<DSMStore>((set, get) => ({
         dsmLCAResults: [],
         dsmLCAWarnings: [],
         dsmLCACoverageGaps: null,
+        dsmLCAKnownLimits: null,
         selectedResultIndex: 0,
         scalingRules: resolveActiveScalingRules(state),
         isLoading: false,

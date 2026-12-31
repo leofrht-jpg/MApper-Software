@@ -23,10 +23,10 @@ one-at-a-time behaviour among themselves, while light requests now get through.
 The lock is re-entrant so a heavy function that calls another heavy function
 directly on the same thread does not deadlock.
 
-What this does NOT serialise: a light request that changes shared state (switch
-project, edit a table) can now run while a heavy route is in flight, where it
-used to wait. The UI blocks input while a compute runs and every request
-carries the project guard header, which is checked when the request starts.
+Each run is registered with ``core/project_gate.py`` from before it waits for the
+lock until it ends, so the project cannot be switched under it. What is still NOT
+serialised: a light request that edits data of the same project (a table, an
+archetype) can run while a heavy route is in flight.
 """
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ import threading
 from typing import Any, Callable, TypeVar
 
 from starlette.concurrency import run_in_threadpool
+
+from mapper.core.project_gate import calculation as registered_calculation
 
 T = TypeVar("T")
 
@@ -46,6 +48,8 @@ def _locked(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         return fn(*args, **kwargs)
 
 
-async def run_heavy(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-    """``fn(*args, **kwargs)`` on a worker thread, one heavy route at a time."""
-    return await run_in_threadpool(_locked, fn, *args, **kwargs)
+async def run_heavy(fn: Callable[..., T], *args: Any, calculation: str, **kwargs: Any) -> T:
+    """``fn(*args, **kwargs)`` on a worker thread, one heavy route at a time.
+    ``calculation`` names it in the message a refused project change shows."""
+    with registered_calculation(calculation):
+        return await run_in_threadpool(_locked, fn, *args, **kwargs)

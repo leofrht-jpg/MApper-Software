@@ -212,11 +212,13 @@ def test_export_returns_a_path_not_bytes():
     """Streamed to a temp file. BytesIO held 38 GB in memory for MAp-test."""
     import inspect
 
-    from mapper.core.bw2_wrapper import export_project
+    from mapper.core.bw2_wrapper import _write_archive, export_project
 
-    src = inspect.getsource(export_project)
-    body = src.split('"""')[2] if src.count('"""') >= 2 else src
-    assert "BytesIO" not in body, "export is buffering again"
+    for fn in (export_project, _write_archive):
+        src = inspect.getsource(fn)
+        body = src.split('"""')[2] if src.count('"""') >= 2 else src
+        assert "BytesIO" not in body, "export is buffering again"
+    assert "tarfile.open" in inspect.getsource(_write_archive), "the archive is written elsewhere now"
     assert inspect.signature(export_project).return_annotation is Path
     assert inspect.signature(export_project).parameters["mode"].default == "modelling"
 

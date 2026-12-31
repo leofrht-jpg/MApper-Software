@@ -168,7 +168,7 @@ export function PLCADeveloper() {
     try {
       // Separate databases only: MApper computes one year per database, and
       // premise resets every activity code in a superstructure export, so a
-      // BOM cannot link into one. Superstructure support is planned for 0.6.0
+      // BOM cannot link into one. Superstructure support is planned for a later version
       // (docs/claude/open-items.md); the backend keeps the mode for it.
       await generate({ baseDb, iam, ssp, years, mode: 'separate' })
     } catch (e) {

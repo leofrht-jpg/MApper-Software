@@ -294,7 +294,7 @@ Single product run fell back to base ecoinvent for every row. pLCA Developer
 no longer offers the mode; every route taking a compute database refuses a
 superstructure (`refuse_superstructure_database`); pickers list existing ones
 disabled (`utils/prospectiveDbs.ts`). The backend mode and the superstructure
-branch stay for 0.6.0 (`docs/claude/open-items.md`). The fallback reasoning
+branch stay for a later version (`docs/claude/open-items.md`). The fallback reasoning
 above is unchanged: it now applies to API callers only.
 
 **What did change.** `fallback_warning` reached the task and the WS `done`

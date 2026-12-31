@@ -13,7 +13,7 @@
  * MApper computes one year per database; premise 2.5.2 resets every activity
  * code in a superstructure export, so on ecoinvent 3.12 (where the write
  * succeeds) a Single product run fell back to static ecoinvent for every row.
- * Superstructure support is a 0.6.0 item; the backend keeps the mode for it.
+ * Superstructure support is planned for a later version; the backend keeps the mode for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'

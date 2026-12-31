@@ -12,6 +12,8 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-31
+
 ### Added
 
 - A local connector (MCP server) that lets an AI assistant read the project open in MApper and run product, fleet and AESA calculations. It cannot edit anything, and its results are not saved in MApper. For now it works only with the demo project, because ecoinvent has not yet confirmed that results based on its data may be sent to an AI service. Each release now has it as a separate file, `MApper-MCP_<version>.mcpb`, an extension for Claude Desktop on macOS and Windows; it also works in Claude Code. It is a beta. The guide is in `docs/mcp-server.md`.

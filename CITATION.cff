@@ -30,8 +30,8 @@ abstract: >-
   IAM scenario data are separately licensed and are not distributed with
   MApper.
 type: software
-version: 0.5.6
-date-released: 2026-12-28
+version: 0.6.0
+date-released: 2026-12-31
 license: MPL-2.0
 repository-code: "https://github.com/leofrht-jpg/MApper-Software"
 url: "https://mapper.leonardoferhati.com"

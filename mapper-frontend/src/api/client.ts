@@ -637,7 +637,7 @@ export interface DSMLCAResult {
 }
 
 export interface DSMLCABatchResult {
-  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  /** Known limits of the methods and databases used. Absent on results from before 0.6.0. */
   known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */
@@ -1710,7 +1710,7 @@ export interface ActivityLCAMethodResult {
 }
 
 export interface ActivityLCAResult {
-  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  /** Known limits of the methods and databases used. Absent on results from before 0.6.0. */
   known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
@@ -1793,7 +1793,7 @@ export interface LinkTranslationSummary {
 }
 
 export interface ArchetypeLCACalculateResult {
-  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  /** Known limits of the methods and databases used. Absent on results from before 0.6.0. */
   known_limits?: KnownLimit[] | null
   /** Databases the activities really ran in. Absent on results from before 0.5.6. */
   databases_used?: string[] | null
@@ -3709,7 +3709,7 @@ export interface ImpactAssessmentMeta {
 }
 
 export interface ImpactAssessmentResult {
-  /** Known limits of the methods and databases used. Absent on results from before 0.5.7. */
+  /** Known limits of the methods and databases used. Absent on results from before 0.6.0. */
   known_limits?: KnownLimit[] | null
   /** Indicators this result cannot speak for (a PARTIAL authored activity with no
    *  characterised flow for that method). Absent on results stored before step 4. */

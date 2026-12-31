@@ -41,7 +41,7 @@ export function refuseUnlessAllowed(project: OpenProject): void {
 
 /**
  * Run `work` for the open project and give its answer only if the same project
- * is still open afterwards. MApper 0.5.7 refuses a project change during a
+ * is still open afterwards. MApper 0.6.0 refuses a project change during a
  * calculation; the check at the end covers older versions.
  */
 export async function inOpenProject<T>(request: Request, work: (project: OpenProject) => Promise<T>): Promise<T> {

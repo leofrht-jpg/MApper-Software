@@ -9,7 +9,7 @@ deleting it in the PR that resolves it.
 
 ### Backlog
 
-- [ ] **0.6.0: Superstructure support.** After 0.5.3, pLCA Developer generates
+- [ ] **A later version: Superstructure support.** After 0.5.3, pLCA Developer generates
   Separate databases only, and every compute route refuses a superstructure
   (`refuse_superstructure_database` in `api/lca.py`). Missing before it can
   come back:

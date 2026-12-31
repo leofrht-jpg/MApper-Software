@@ -528,7 +528,7 @@ linkage to a project:
 - `POST /api/bom/archetypes`
 - `POST /api/bom/archetypes/import`
 
-**Calculations are guarded too** (0.5.7), because a run on the wrong project
+**Calculations are guarded too** (0.6.0), because a run on the wrong project
 returns plausible numbers: `POST /api/lca/calculate-archetype`,
 `/api/lca/calculate-multi-product`, `/api/impact/calculate`,
 `/api/impact/calculate-scenarios`, `/api/aesa/compute`, through

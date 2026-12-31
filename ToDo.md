@@ -32,7 +32,7 @@ outside the repository; this file holds items recorded from work done in it.
   but only 13 write routes check it (409 on mismatch): `POST /dsm/systems`,
   `/bom/archetypes`, `/bom/archetypes/import`, `/aesa/configurations`,
   `/aesa/sessions`, `/parameters/import`, `/parameters/table/scenarios`, and the
-  authored-database writes. Since 0.5.7 five calculation routes check it too:
+  authored-database writes. Since 0.6.0 five calculation routes check it too:
   `/lca/calculate-archetype`, `/lca/calculate-multi-product`,
   `/impact/calculate`, `/impact/calculate-scenarios`, `/aesa/compute`. The
   other POST/PUT/PATCH/DELETE routes ignore

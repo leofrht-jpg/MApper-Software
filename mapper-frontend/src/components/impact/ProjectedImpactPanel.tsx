@@ -44,6 +44,7 @@ import { StackedTotalTooltip } from '../charts/StackedTotalTooltip'
 import { tightStackedDomain } from '../charts/yAxisDomain'
 import { MultiScenarioImpactChart } from '../charts/MultiScenarioImpactChart'
 import { CoverageGapNote, NotSpecifiedMarker, gapsFor } from '../authored/CoverageMarkers'
+import { KnownLimitsNote, MethodFamilyNotes } from './KnownLimitsNote'
 import { LinkTranslationNote } from './LinkTranslationNote'
 import { TOOLTIP_CONTENT_STYLE, TOOLTIP_ITEM_STYLE, TOOLTIP_LABEL_STYLE } from '../charts/tooltipStyle'
 import { indicatorLabelIn, methodPath } from '../../utils/methodLabels'
@@ -1109,6 +1110,7 @@ function ProjectedImpactPanelImpl() {
             An outer "Indicator selection" header used to wrap it, giving two
             headers and two summaries for one list. */}
         <div style={{ marginBottom: 'var(--space-4)' }}>
+          <MethodFamilyNotes family={methodSelection.family} />
           <IndicatorChecklist selection={methodSelection} accent="var(--mod-plca)" maxHeight={320} collapseKey="system-prospective.methods" />
         </div>
 
@@ -1287,6 +1289,12 @@ function ProjectedImpactPanelImpl() {
           ? projectedMultiResult.scenarios.flatMap((sc) => sc.result.meta.link_translation ?? [])
           : projectedResult?.meta.link_translation}
         testId="projected-links"
+      />
+      <KnownLimitsNote
+        limits={projectedMultiResult
+          ? projectedMultiResult.scenarios.flatMap((sc) => sc.result.known_limits ?? [])
+          : projectedResult?.known_limits}
+        testId="projected-limits"
       />
 
       {/* Multi-LCI summary card: per-scenario headline list (total + peak per

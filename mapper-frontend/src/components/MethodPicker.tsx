@@ -12,6 +12,7 @@ import { disambiguatedLabels, displayMethod, indicatorLabel, methodKey, methodPa
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckSquare, Square } from 'lucide-react'
 import { getMethods, type MethodFamily } from '../api/client'
+import { MethodFamilyNotes } from './impact/KnownLimitsNote'
 
 const indicatorKey = (t: string[]) => t.join('|')
 
@@ -336,6 +337,7 @@ export function MethodPicker({ onChange, accent = 'var(--accent)', initialSelect
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <MethodFamilySelect selection={selection} style={{ width: '100%' }} />
+      <MethodFamilyNotes family={selection.family} />
       {selection.droppedSeed.length > 0 && (
         <div
           data-testid="method-picker-dropped-seed"

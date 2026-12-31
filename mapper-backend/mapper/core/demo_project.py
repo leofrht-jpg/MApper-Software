@@ -42,6 +42,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 from mapper.core.brightway_lock import holds_brightway_write
+from mapper.core.project_gate import changes_project
 
 logger = logging.getLogger("mapper.demo")
 
@@ -284,6 +285,7 @@ def _build_archetype(name: str, bom_spec: dict[str, dict], unit_label: str) -> A
     )
 
 
+@changes_project("demo project setup")
 def build_demo_project(*, rebuild: bool = False) -> DemoBuildReport:
     """Create (or refresh) the demo project and return what was built.
 

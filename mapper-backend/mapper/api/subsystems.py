@@ -26,6 +26,7 @@ import uuid
 
 import bw2data
 from mapper.api.heavy import run_heavy
+from mapper.core import project_gate
 from mapper.core.upload_guard import refuse_if_nothing_resolved
 from mapper.api.cohort_export import strip_cohort_prefix
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
@@ -84,7 +85,12 @@ def _reconcile_project_from_header(
     unknown project → no-op (bw2 current is used, preserving curl/test and
     non-browser behavior). Subsystem endpoints carry no 409 write-guard
     contract, so — unlike ``verify_project_state`` — this reconciles rather
-    than rejecting."""
+    than rejecting.
+
+    A request that really names another project is a project change, so it is
+    refused while a calculation runs (``core/project_gate.py``). The page sends
+    several of these at once after a restart: the later ones wait for the first
+    one's short switch instead of being refused."""
     if not x_mapper_project or not x_mapper_project.strip():
         return
     if x_mapper_project == bw2data.projects.current:
@@ -94,7 +100,24 @@ def _reconcile_project_from_header(
     except Exception:  # noqa: BLE001 — never let reconciliation break a request
         return
     if x_mapper_project in known:
-        bw2data.projects.set_current(x_mapper_project)
+        try:
+            with project_gate.project_change("project switch", wait_for_other_change=5.0):
+                if x_mapper_project != bw2data.projects.current:
+                    bw2data.projects.set_current(x_mapper_project)
+        except project_gate.ProjectBusy:
+            # Another request switched to it meanwhile, and work has started there.
+            if x_mapper_project != bw2data.projects.current:
+                raise
+
+
+async def _expect_reconciled_project(
+    x_mapper_project: str | None = Header(default=None),
+) -> None:
+    """For the compute routes, after the reconcile above: a switch that fits between
+    it and the start of the calculation is refused. An unknown name is ignored, as
+    the reconcile ignores it."""
+    if x_mapper_project and x_mapper_project in {p.name for p in bw2data.projects}:
+        project_gate.expect_project(x_mapper_project)
 
 
 from mapper.api.cohort_export import download_response, excel_response_from_bytes
@@ -1097,13 +1120,14 @@ def _build_engine(parameter_set_id: str | None) -> ParameterEngine:
 @router.post(
     "/systems/{system_id}/subsystems/{subsystem_id}/compute",
     response_model=SimulationResult,
+    dependencies=[Depends(_expect_reconciled_project)],
 )
 async def compute_subsystem(
     system_id: str,
     subsystem_id: str,
     body: ComputeRequest | None = None,
 ) -> SimulationResult:
-    return await run_heavy(_compute_subsystem_sync, system_id=system_id, subsystem_id=subsystem_id, body=body)
+    return await run_heavy(_compute_subsystem_sync, system_id=system_id, subsystem_id=subsystem_id, body=body, calculation="subsystem simulation")
 
 
 def _compute_subsystem_sync(
@@ -1138,7 +1162,8 @@ def _compute_subsystem_sync(
 
 
 @router.post(
-    "/systems/{system_id}/subsystems/compute-all", response_model=ComputeAllResponse
+    "/systems/{system_id}/subsystems/compute-all", response_model=ComputeAllResponse,
+    dependencies=[Depends(_expect_reconciled_project)],
 )
 async def compute_all_subsystems(
     system_id: str, body: ComputeRequest | None = None
@@ -1148,7 +1173,7 @@ async def compute_all_subsystems(
     Returns a map of ``{subsystem_id → SimulationResult}``. Errors in one
     subsystem are surfaced with its id in the message but abort the batch.
     """
-    return await run_heavy(_compute_all_subsystems_sync, system_id=system_id, body=body)
+    return await run_heavy(_compute_all_subsystems_sync, system_id=system_id, body=body, calculation="subsystem simulation")
 
 
 def _compute_all_subsystems_sync(

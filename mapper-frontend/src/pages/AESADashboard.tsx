@@ -34,6 +34,7 @@ import { buildIndicatorColorMap } from '../utils/aesaIndicatorColors'
 import { resolveBoundarySet } from '../utils/aesaBoundaryLabels'
 import { impactBasisLabel } from '../utils/aesaImpactBasis'
 import { CoverageGapNote } from '../components/authored/CoverageMarkers'
+import { KnownLimitsNote } from '../components/impact/KnownLimitsNote'
 import {
   exportAESA,
   type AESACase, type AESAComputeResult,
@@ -766,6 +767,10 @@ export function AESADashboard() {
                 ) : (
                   <>
                     <ChainReachBanner results={result?.results ?? []} />
+                    <KnownLimitsNote
+                      limits={(result?.known_limits ?? []).filter((n) => filteredResult.results.some((r) => n.pb_ids.includes(r.pb_id)))}
+                      testId="aesa-limits"
+                    />
                     <CoverageGapNote
                       gaps={(result?.coverage_gaps ?? []).filter((g) => filteredResult.results.some((r) => r.pb_id === g.pb_id))}
                       testId="aesa-coverage-note"

@@ -12,9 +12,19 @@ at 0.3.1 and is kept from here on.
 
 ## [Unreleased]
 
+### Added
+
+- A local connector (MCP server) that lets an AI assistant read the project open in MApper and run product, fleet and AESA calculations. It cannot edit anything, and its results are not saved in MApper. For now it works only with the demo project, because ecoinvent has not yet confirmed that results based on its data may be sent to an AI service. Each release now has it as a separate file, `MApper-MCP_<version>.mcpb`, an extension for Claude Desktop on macOS and Windows; it also works in Claude Code. It is a beta. The guide is in `docs/mcp-server.md`.
+- **Notices about known limits of the impact methods and of ecoinvent 3.10.** They appear beside the method family, with the results of Impact Assessment, the LCA Calculator and AESA, and in the exports, only when a selected indicator is affected. No factor, database or result changes. The three notices are: impact factors made for ecoinvent 3.9 used with ecoinvent 3.10 or later (EF toxicity and marine eutrophication indicators, ReCiPe and CML toxicity indicators); climate methods that count biogenic CO2 as an emission without crediting its uptake (such as ReCiPe 2016 and TRACI); and the error in the coke production data of ecoinvent 3.10, which makes toxicity and ecotoxicity scores too high, also in prospective databases generated from it.
+
 ### Fixed
 
 - A calculation (LCA, multi-item comparison, fleet impact assessment, AESA) is refused when the project open in the window is not the one open in the backend, instead of being calculated on the other project. MApper then updates the project shown in the window.
+- **The project can no longer change while a calculation runs.** Switching, creating, copying, renaming, deleting or importing a project, exporting another project and loading the demo are refused until the calculation ends or is stopped, with a message that names the calculation. A calculation started while the project is changing is refused too. Before, such a result could mix two projects. This affects earlier results only if the project was changed while a calculation ran.
+- **The project can no longer change while a pLCA generation, an ecoinvent import or an LCIA method install runs.** The change is refused until the job ends or is stopped, with a message that names the job, and these jobs are refused when the project open in the window is not the one open in the backend. Before, the databases or methods could end up in the wrong project, but only if the project was changed while the job ran. A pLCA database that went to the wrong project is in that project's Database Explorer, but not in the list of prospective databases in pLCA Developer. Calculations can still run beside these jobs.
+- pLCA generation, ecoinvent imports and LCIA method installs that MApper refuses because of the open project now say why in a sentence. Before, some showed a technical answer or only "Install failed".
+- When MApper cannot switch project, the project menu now says why. Before, nothing was shown.
+- The LCA Calculator shows the score of an activity also when only one indicator is selected. Before, the score appeared only after building the supply chain tree. The calculated values were correct.
 
 ## [0.5.6] — 2026-12-28
 

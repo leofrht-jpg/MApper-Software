@@ -21,6 +21,7 @@ import {
   getLcaMethodLibrary,
   installEcoinventLciaFile,
   installLcaMethod,
+  isProjectRefusal,
   previewEcoinventLciaFile,
   uninstallLcaMethod,
   uploadCustomLcaMethod,
@@ -49,6 +50,8 @@ interface InstallProgress {
   pct: number
   done: boolean
   error: string | null
+  /** Refused because of the open project: nothing failed, so the message is shown in full. */
+  refused?: boolean
   cancelled: boolean
   stopping: boolean
   warnings: string[]
@@ -199,7 +202,7 @@ export function MethodLibrary({ onClose }: MethodLibraryProps) {
         ...prev,
         [method.id]: {
           method_id: method.id, task_id: '', stage: 'error', pct: 0,
-          done: true, error: e instanceof Error ? e.message : 'Install failed',
+          done: true, error: e instanceof Error ? e.message : 'Install failed', refused: isProjectRefusal(e),
           cancelled: false, stopping: false,
           warnings: [], method_tuples: [], report: null, startedAt: Date.now(),
         },
@@ -388,7 +391,7 @@ export function MethodLibrary({ onClose }: MethodLibraryProps) {
                     ...prev,
                     [ECOINVENT_TASK]: {
                       method_id: ECOINVENT_TASK, task_id: '', stage: 'error', pct: 0,
-                      done: true, error: msg.trim() || 'The install failed and the server gave no reason.',
+                      done: true, error: msg.trim() || 'The install failed and the server gave no reason.', refused: isProjectRefusal(e),
                       cancelled: false, stopping: false,
                       warnings: [], method_tuples: [], report: null, startedAt: Date.now(),
                     },
@@ -645,7 +648,7 @@ function MethodRow({ method, task, supportedEi, detectedEi, versionPickerOpen, o
 
       {hasError && (
         <Diagnostic
-          code="method_install_failed"
+          code={task!.refused ? null : 'method_install_failed'}
           severity="error"
           message={task!.error ?? ''}
           data-testid={`install-error-${method.id}`}
@@ -1188,7 +1191,7 @@ function EcoinventLciaFilePanel({ projectVersion, supportedVersions, task, onIns
       )}
 
       {task?.error && (
-        <Diagnostic code="method_install_failed" severity="error" message={task.error} data-testid="ecoinvent-file-install-error" />
+        <Diagnostic code={task.refused ? null : 'method_install_failed'} severity="error" message={task.error} data-testid="ecoinvent-file-install-error" />
       )}
       {task?.cancelled && <div style={small}>Install cancelled. Nothing was installed.</div>}
       {isDone && (

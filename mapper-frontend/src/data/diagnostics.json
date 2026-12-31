@@ -149,6 +149,16 @@
     "origin": "backend",
     "surface": "help-only"
   },
+  "project_busy": {
+    "title": "A calculation, a database job or a project change is running",
+    "summary": "The project cannot change while a calculation or a database job runs",
+    "cause": "A calculation reads the open project until it ends, and pLCA generation, an ecoinvent import and an LCIA method install write into it. MApper does not start one of them during a project change, or change the project while one runs.",
+    "fix": "Wait for the running operation to finish, or stop it if it has a Stop button, then try again.",
+    "severity": "error",
+    "anchor": "diag-project-busy",
+    "origin": "backend",
+    "surface": "help-only"
+  },
   "import_rejected": {
     "title": "Configuration file rejected",
     "summary": "Import rejected: the file has errors",
@@ -828,5 +838,45 @@
     "anchor": "diag-foreground-year-unknown",
     "origin": "frontend",
     "surface": "foreground-year"
+  },
+  "older_lcia_factors": {
+    "title": "Impact factors made for ecoinvent 3.9",
+    "summary": "Factors made for ecoinvent 3.9; ecoinvent's own file can give other results",
+    "cause": "These indicators come with factors made for ecoinvent 3.9, and the database is ecoinvent 3.10 or later. Results can be higher or lower than with ecoinvent's own file for that version.",
+    "fix": "Install ecoinvent's LCIA file for your version in the Method Library and select that method.",
+    "severity": "warning",
+    "anchor": "diag-older-lcia-factors",
+    "origin": "backend",
+    "surface": "known-limits"
+  },
+  "biogenic_co2_not_credited": {
+    "title": "Biogenic CO2 counted without its uptake",
+    "summary": "Biogenic CO2 counts as an emission, its uptake does not; scores can be too high",
+    "cause": "This method counts biogenic CO2 as an emission without crediting its uptake from air.",
+    "fix": "Compare with a method that treats both the same way, such as EF v3.1 or EF v3.1 EN15804.",
+    "severity": "warning",
+    "anchor": "diag-biogenic-co2-not-credited",
+    "origin": "backend",
+    "surface": "known-limits"
+  },
+  "coke_error_ecoinvent_310": {
+    "title": "Coke production error in ecoinvent 3.10",
+    "summary": "ecoinvent 3.10 coke error: toxicity and ecotoxicity scores too high",
+    "cause": "ecoinvent 3.10 has a known error in the emissions of coke production. It affects steel and the many products that use it. ecoinvent fixed it in 3.10.1.",
+    "fix": "Import ecoinvent 3.10.1 or later. Generate prospective databases again from it.",
+    "severity": "warning",
+    "anchor": "diag-coke-error-ecoinvent-310",
+    "origin": "backend",
+    "surface": "known-limits"
+  },
+  "coke_error_carcinogenic": {
+    "title": "Coke production error in ecoinvent 3.10, with ecoinvent's LCIA file",
+    "summary": "ecoinvent 3.10 coke error: carcinogenic toxicity can be many times too high",
+    "cause": "ecoinvent 3.10 has a known error in the emissions of coke production. ecoinvent's own LCIA file has a factor for the anthracene it reports, so carcinogenic toxicity can be many times too high. ecoinvent fixed it in 3.10.1.",
+    "fix": "Import ecoinvent 3.10.1 or later. Generate prospective databases again from it.",
+    "severity": "warning",
+    "anchor": "diag-coke-error-carcinogenic",
+    "origin": "backend",
+    "surface": "known-limits"
   }
 }

@@ -63,14 +63,22 @@ See [INSTALL.md](INSTALL.md) for ecoinvent and premise data setup.
   python -m pytest tests/
   ```
 
+  On macOS, run it through the script instead. The system then blocks every
+  write to your own Brightway and MApper data:
+
+  ```bash
+  scripts/run_backend_tests.sh tests/
+  ```
+
   Bare `pytest` works too, from any directory. The backend is not
   pip-installed; `pythonpath = ["."]` in `mapper-backend/pyproject.toml` puts it
   on `sys.path`, and `tests/test_bare_pytest_collects.py` fails if that line is
   lost. (Before it existed, bare `pytest` failed every file at collection with
   `ModuleNotFoundError: No module named 'mapper'`.)
 
-  19 of the 695 tests need a real ecoinvent database and skip themselves when
-  none is present, so a clean checkout runs 676.
+  The tests use temporary data folders. 27 of them read real projects and are
+  skipped, unless `MAPPER_TEST_DATA_COPY` names a folder with copies of your
+  `Brightway3` and `mapper` data folders. The run prints how many were skipped.
 
 ### Frontend (TypeScript/React)
 

@@ -37,6 +37,7 @@ def _bw2_available() -> tuple[bool, str]:
 _ok, _why = _bw2_available()
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_supply_chain_market_activity_acyclic_and_bounded():
     """Run against a market activity (high branching, known cycles via
@@ -137,6 +138,7 @@ def test_supply_chain_market_activity_acyclic_and_bounded():
         assert l["target"] in node_ids, f"dangling target: {l['target']}"
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _ok, reason=_why)
 def test_supply_chain_truncation_keeps_high_value_paths():
     """Tighten the cap to a small number to force truncation. The top-K

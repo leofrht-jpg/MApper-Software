@@ -13,11 +13,12 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, WebSocket
 
 import ecoinvent_interface as ei
 
-from mapper.core import database_admin
+from mapper.api.project_guard import verify_calculation_project
+from mapper.core import database_admin, project_gate
 from mapper.core.ecoinvent_biosphere import BiosphereAudit, BiosphereConflict, find_elementary_exchanges_xml
 from mapper.core.brightway_lock import holds_brightway_write
 from mapper.core.tasks import Task, create_task, get_task, run_in_thread
@@ -340,20 +341,22 @@ async def import_summary(task_id: str) -> dict:
     return task.result
 
 
-@router.post("/ecoinvent/import", response_model=TaskStartedResponse)
+@router.post("/ecoinvent/import", response_model=TaskStartedResponse, dependencies=[Depends(verify_calculation_project)])
+@project_gate.runs_database_job(project_gate.ECOINVENT_IMPORT)
 async def start_import(body: ImportEcoinventRequest) -> TaskStartedResponse:
     _check_target(f"ecoinvent-{body.version}-{body.system_model}", body.replace_existing, body.backup_dir)
     task = create_task()
-    run_in_thread(
-        task,
-        _import_worker,
-        body.username,
-        body.password,
-        body.version,
-        body.system_model,
-        body.replace_existing,
-        body.backup_dir,
-    )
+    with project_gate.handed_to_thread(project_gate.ECOINVENT_IMPORT, _import_worker) as worker:
+        run_in_thread(
+            task,
+            worker,
+            body.username,
+            body.password,
+            body.version,
+            body.system_model,
+            body.replace_existing,
+            body.backup_dir,
+        )
     return TaskStartedResponse(task_id=task.task_id, status="started")
 
 
@@ -497,7 +500,8 @@ def _read_and_write_local(task: Task, audit: BiosphereAudit, path: Path, db_name
     return _finish(task, audit, f"ecoinvent '{db_name}' imported successfully ({spold_count:,} datasets).")
 
 
-@router.post("/ecoinvent/import-local", response_model=TaskStartedResponse)
+@router.post("/ecoinvent/import-local", response_model=TaskStartedResponse, dependencies=[Depends(verify_calculation_project)])
+@project_gate.runs_database_job(project_gate.ECOINVENT_IMPORT)
 async def start_local_import(body: ImportLocalEcoinventRequest) -> TaskStartedResponse:
     raw = (body.dirpath or "").strip()
     if not raw:
@@ -513,7 +517,8 @@ async def start_local_import(body: ImportLocalEcoinventRequest) -> TaskStartedRe
 
     _check_target(name, body.replace_existing, body.backup_dir)
     task = create_task()
-    run_in_thread(task, _import_local_worker, name, str(path), body.replace_existing, body.backup_dir)
+    with project_gate.handed_to_thread(project_gate.ECOINVENT_IMPORT, _import_local_worker) as worker:
+        run_in_thread(task, worker, name, str(path), body.replace_existing, body.backup_dir)
     return TaskStartedResponse(task_id=task.task_id, status="started")
 
 

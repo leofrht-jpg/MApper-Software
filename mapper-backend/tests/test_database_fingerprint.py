@@ -146,6 +146,7 @@ def _bw2_ready():
     return bool([d for d in bw2data.databases if "biosphere" not in d.lower()])
 
 
+@pytest.mark.real_data
 @pytest.mark.skipif(not _bw2_ready(), reason="no technosphere databases")
 def test_it_reads_what_bw2_actually_stores():
     import bw2data

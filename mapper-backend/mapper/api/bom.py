@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from mapper.api.dsm import _current_project, _get_system, _proj_results, _proj_states
 from mapper.core import dsm_storage
+from mapper.core import project_gate
 from mapper.core.bom_engine import (
     add_child_in_roots,
     assign_node_ids,
@@ -136,6 +137,7 @@ from mapper.core.run_provenance import (
     provenance_rows as _provenance_rows,
     stamp as _run_stamp,
 )
+from mapper.core import known_limits
 from mapper.core import method_provenance as _mprov_mod
 
 
@@ -1062,7 +1064,7 @@ async def apply_milestones(arc_id: str, body: ApplyMilestonesRequest) -> BOMNode
 
 @router.post("/bom/archetypes/{arc_id}/lca", response_model=ArchetypeLCAResult)
 async def standalone_lca(arc_id: str, body: ArchetypeLCARequest) -> ArchetypeLCAResult:
-    return await run_heavy(_standalone_lca_sync, arc_id=arc_id, body=body)
+    return await run_heavy(_standalone_lca_sync, arc_id=arc_id, body=body, calculation="archetype LCA")
 
 
 def _standalone_lca_sync(arc_id: str, body: ArchetypeLCARequest) -> ArchetypeLCAResult:
@@ -1470,7 +1472,7 @@ async def upload_cohort_mappings(
 
 @router.post("/dsm/systems/{system_id}/dsm-lca", response_model=DSMLCABatchResult)
 async def run_dsm_lca(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
-    return await run_heavy(_run_dsm_lca_sync, system_id=system_id, body=body)
+    return await run_heavy(_run_dsm_lca_sync, system_id=system_id, body=body, calculation="fleet impact assessment")
 
 
 def _run_dsm_lca_sync(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
@@ -1675,6 +1677,7 @@ def _run_dsm_lca_sync(system_id: str, body: DSMLCARequest) -> DSMLCABatchResult:
         warnings=setup_warnings,
         compute_metrics=meter.build(),
         coverage_gaps=gaps,
+        known_limits=known_limits.limits_for(method_tuples, {db for db, _code in _keys}),
         authored_uncertainty=uncertainty_notes(_keys, project),
     )
 
@@ -1691,6 +1694,7 @@ async def get_dsm_lca(system_id: str) -> DSMLCABatchResult:
         # scope + methods and the current mappings. Omitting it would make a
         # rehydrated result read as if nothing were unspecified.
         coverage_gaps=_fleet_coverage_for_cached(system_id, res),
+        known_limits=_known_limits_for_cached(system_id, res),
         authored_uncertainty=_fleet_uncertainty_for_cached(system_id, res),
     )
 
@@ -1718,6 +1722,11 @@ def _fleet_coverage_for_cached(system_id: str, res: list) -> list:
         _cached_fleet_keys(system_id, res), [tuple(r.method) for r in res], _current_project(),
     )
     return gaps
+
+
+def _known_limits_for_cached(system_id: str, res: list) -> list:
+    return known_limits.limits_for(
+        [r.method for r in res], {db for db, _code in _cached_fleet_keys(system_id, res)}) if res else []
 
 
 def _cached_fleet_keys(system_id: str, res: list) -> set:
@@ -1817,6 +1826,8 @@ def _build_mfa_lca_workbook(
     coverage_entries: list | None = None,
     #: Authored exchanges the run used, with the basis of each uncertainty.
     coverage_notes: list | None = None,
+    #: Notices recorded with the run (core/known_limits.py). None = look them up.
+    limits: list | None = None,
 ) -> Workbook:
     """Build a comprehensive XLSX workbook for Impact Assessment results.
     Designed for easy analysis in Excel (pivot tables, filtering).
@@ -1951,7 +1962,7 @@ def _build_mfa_lca_workbook(
     ws.sheet_properties.tabColor = "3ECFCF"
 
     scope_labels = {"inflows": "Manufacturing", "stock": "Operation", "outflows": "End of Life", "all": "Full lifecycle"}
-    _mprov = _mprov_mod.describe_results(results)
+    _mprov = _mprov_mod.describe_results(results, limits)
     meta_rows = [
         ("Project", system_name),
         ("Scope", scope_labels.get(scope, scope)),
@@ -2306,6 +2317,7 @@ async def export_dsm_lca(system_id: str, year: int | None = None) -> Response:
         # This route computes and exports in one call, so the stamp is now.
         **_run_stamp(),
         coverage_entries=[_coverage_entry_for_cached(system_id, results)],
+        limits=_known_limits_for_cached(system_id, results),
         coverage_notes=_fleet_uncertainty_for_cached(system_id, results),
     )
     scope = results[0].scope
@@ -2330,7 +2342,7 @@ async def export_dsm_lca(system_id: str, year: int | None = None) -> Response:
 
 @router.post("/dsm/systems/{system_id}/material-flows", response_model=MaterialFlowResult)
 async def material_flows(system_id: str, body: MaterialFlowRequest) -> MaterialFlowResult:
-    return await run_heavy(_material_flows_sync, system_id=system_id, body=body)
+    return await run_heavy(_material_flows_sync, system_id=system_id, body=body, calculation="material flows")
 
 
 def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialFlowResult:
@@ -2547,6 +2559,7 @@ def _material_flows_sync(system_id: str, body: MaterialFlowRequest) -> MaterialF
     "/dsm/systems/{system_id}/material-flows-multi",
     response_model=MultiMaterialFlowResult,
 )
+@project_gate.calculates("material flows")
 async def material_flows_multi(
     system_id: str, body: MaterialFlowMultiRequest,
 ) -> MultiMaterialFlowResult:

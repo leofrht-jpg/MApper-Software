@@ -37,7 +37,7 @@ def _bw2_available() -> tuple[bool, str]:
 
 
 _ok, _why = _bw2_available()
-pytestmark = pytest.mark.skipif(not _ok, reason=_why)
+pytestmark = [pytest.mark.real_data, pytest.mark.skipif(not _ok, reason=_why)]
 
 
 def _pick_activity():

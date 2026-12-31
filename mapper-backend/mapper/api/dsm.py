@@ -1618,7 +1618,7 @@ async def simulate(
         ),
     ),
 ) -> SimulationResult:
-    return await run_heavy(_simulate_sync, system_id=system_id, scenario_id=scenario_id, case=case)
+    return await run_heavy(_simulate_sync, system_id=system_id, scenario_id=scenario_id, case=case, calculation="stock simulation")
 
 
 def _simulate_sync(
@@ -1679,7 +1679,7 @@ async def simulate_scenarios(
     byte-identical output per scenario — we compute once and alias the Base
     result across cases to avoid redundant work.
     """
-    return await run_heavy(_simulate_scenarios_sync, system_id=system_id, body=body)
+    return await run_heavy(_simulate_scenarios_sync, system_id=system_id, body=body, calculation="stock simulation")
 
 
 def _simulate_scenarios_sync(
